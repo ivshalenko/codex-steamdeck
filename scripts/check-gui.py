@@ -25,6 +25,7 @@ def terminal(login):
  checks.append('recovery_terminal_invoked' if not login else 'offline_login_invoked')
  return True
 panel.launch_codex_terminal=terminal
+panel.show_signin=lambda *args,**kwargs:checks.append('offline_login_invoked')  # local sign-in opens a window
 
 def tick():
  global phase

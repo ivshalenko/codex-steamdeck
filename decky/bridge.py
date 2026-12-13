@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Small JSON-lines bridge for the Decky Quick Access plugin."""
-import json, os, sys, threading, uuid, time, subprocess, shutil, select
+import json, os, sys, threading, uuid, time, subprocess, shutil, select, shlex
 from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
 from array import array
@@ -20,6 +20,13 @@ from backend import Backend, ssh_command, CODEX
 import providers
 import updates
 import keyboard_layout
+import safety
+import toolbox
+import voice_extras
+import phone_remote
+import usage_meter
+import speak
+import signin
 from speech_accuracy import multilingual_ready
 from launch_repair import LaunchRepair, screenshot_dirs, valid_account
 from repair_remote import RepairRemote
@@ -27,13 +34,14 @@ ROOT=Path.home(); STATE=resolve_state_dir()
 STEAM=ROOT/'.local/share/Steam/userdata'
 repair_services_lock = threading.Lock()
 repair_services = None
-READ_ONLY_BLOCKED={'send','retry','stop','new_thread','approve','file_write','share_add_key','custom_save','custom_remove','queue_front','queue_remove','account_login','account_logout','video_frames','settings','library_apply','library_restore','keyboard_configure'}
+READ_ONLY_BLOCKED={'send','retry','stop','new_thread','approve','file_write','share_add_key','custom_save','custom_remove','queue_front','queue_remove','account_login','account_logout','video_frames','settings','library_apply','library_restore','keyboard_configure','noise_filter'}
 WATCH_INTERVAL=12
 THREAD_LIST_TTL=6;HISTORY_TTL_ACTIVE=4;HISTORY_TTL_IDLE=12;VOSK_IDLE_SECONDS=180
 notify_lock=threading.Lock();notifications=[];notify_seq=0;approvals={};retry_at=0.0
 approval_lock=threading.RLock()
+file_changes={}  # itemId -> changes of a pending file edit, for the safety check
 custom_entries=[];read_only=False;watch_hosts=[];watch_stops={};watch_backends={};watch_status={};resumed=set()
-history_limits={}
+history_limits={};HISTORY_CACHE_CHATS=6
 snapshot_lock=threading.RLock()
 lock=threading.RLock(); connect_lock=threading.Lock(); preference_lock=threading.Lock(); jobs=ThreadPoolExecutor(max_workers=8)
 submission_lock=threading.Lock();stopping=threading.Event()
@@ -43,7 +51,7 @@ account_cache={'account':None};account_cache_time=0;account_login_id=''
 current_model=''; status='Подключаюсь к Codex…'
 provider='codex';provider_active=False;provider_status='Готов';provider_model_cache={'claude':[],'deepseek':[],'tokenharbor':[]};provider_model_cache_time={}
 provider_chats={'claude':{},'deepseek':{},'tokenharbor':{}};provider_thread_ids={'claude':'','deepseek':'','tokenharbor':''}
-voice_id='';voice_state='idle';voice_text='';voice_error='';voice_stop=None;voice_thread=None;voice_language='en'
+voice_id='';voice_state='idle';voice_text='';voice_error='';voice_stop=None;voice_thread=None;voice_language='en';voice_command=None
 update_controller=None
 maintenance_lock=threading.RLock();maintenance_inflight=0
 UPDATE_BLOCKED=READ_ONLY_BLOCKED|{'provider','remote_host','watch','voice','open_window','repair_command'}
@@ -53,7 +61,7 @@ def get_updater():
     return update_controller
 
 def update_busy():
-    return bool(maintenance_inflight or active or provider_active or approvals or voice_state in ('recording','stopping','processing') or any(j.get('status') in ('queued','sending','recovering','editing') for j in outbox) or any(t.get('running') for t in all_tasks()))
+    return bool(maintenance_inflight or toolbox.busy() or active or provider_active or approvals or voice_state in ('recording','stopping','processing') or any(j.get('status') in ('queued','sending','recovering','editing') for j in outbox) or any(t.get('running') for t in all_tasks()))
 
 def write(value):
     with lock:
@@ -105,11 +113,125 @@ def notify(kind,tid,host=None,**extra):
         del notifications[:-50]
         try:atomic(STATE/'notify-history.json',{'seq':notify_seq,'items':notifications})
         except OSError:pass
+def auto_approve_enabled():
+    return not read_only and safety.auto_approve_status(STATE)['enabled']
+def set_auto_approve(value):
+    if not value:
+        safety.disable_auto_approve(STATE)
+        return {'autoApprove':False}
+    if read_only:return {'autoApprove':False}
+    safety.enable_auto_approve(STATE)
+    for entry in pending_approvals(remote_host) if auto_approve_enabled() else []:
+        if entry.get('canAccept') and (safety.full_approve(STATE) or not entry.get('manual')) and journal(entry['params'],entry['host'],entry['threadId'],entry['kind'],entry.get('changes')):
+            try:decide_approval(entry['key'],'accept')
+            except (ValueError,RuntimeError):pass
+    return {'autoApprove':True}
+def set_auto_approve_options(full=None,minutes=None):
+    if read_only:raise ValueError('Включён режим только чтения: действия запрещены. Отключите его в настройках.')
+    if full is True:
+        if not auto_approve_enabled():safety.enable_auto_approve(STATE)
+        safety.set_full_approve(STATE,True)
+    elif full is False:safety.set_full_approve(STATE,False)
+    if minutes is not None:safety.set_auto_approve_minutes(STATE,minutes)
+    if auto_approve_enabled():set_auto_approve(True)  # apply the new limit and answer what now may pass
+    return {'autoApprove':auto_approve_enabled(),'autoApproveFull':safety.full_approve(STATE),'autoApproveMinutes':safety.auto_approve_minutes(STATE)}
+def journal(params,host,tid,kind,changes=None):
+    """No record, no automatic approval."""
+    try:safety.journal_append(STATE,params,host=host,thread=tid or '',kind=kind or '',changes=changes)
+    except OSError:return False
+    return True
+def manual_reason(params,method):
+    if safety.full_approve(STATE):return None,file_changes.get(params.get('itemId'))
+    changes=file_changes.get(params.get('itemId'))
+    try:return safety.manual_reason(params,method,changes=changes,home=ROOT,protected=[STATE]),changes
+    except Exception:return 'Не удалось проверить действие',changes
+phone=None;phone_inbox=[];phone_lock=threading.Lock()
+def phone_draft(text):
+    with phone_lock:
+        phone_inbox.append(str(text)[:30000]);del phone_inbox[:-10]
+def phone_send(text):
+    if auto_approve_enabled() or read_only:raise ValueError('Sending from the phone is off right now.')
+    now=call('snapshot',{})
+    call('send',{'expected':{'provider':now.get('provider'),'host':now.get('remoteHost') or '','threadId':now.get('threadId') or ''},'text':text,'images':[],'model':now.get('model'),'effort':now.get('effort'),'tier':now.get('tier')})
+def phone_state():
+    finished=[n['id'] for n in notifications if n['kind'] in ('done','failed')]
+    return {'active':bool(active or provider_active),'label':provider_status if provider!='codex' else status,
+            'seq':max(finished,default=0),'sendBlocked':auto_approve_enabled() or read_only}
+def phone_call(action,value=None):
+    """Controls live on the Deck screen only; the phone can never reach them."""
+    global phone
+    if action=='take':
+        with phone_lock:taken=list(phone_inbox);phone_inbox.clear()
+        return {'drafts':taken}
+    if action=='stop':
+        if phone:phone.stop()
+        return {'running':False}
+    if action=='info':return {'running':bool(phone),**(phone.info() if phone else {})}
+    if read_only:raise ValueError('Включён режим только чтения: действия запрещены. Отключите его в настройках.')
+    if action=='start':
+        if not phone:phone=phone_remote.PhoneRemote(phone_draft,phone_send,phone_state,lang=interface_language())
+        phone.start()
+    elif not phone:raise ValueError('Сначала включите подключение телефона.')
+    elif action=='send':phone.set_send_enabled(value is True)
+    elif action=='new_code':phone.new_code()
+    else:raise ValueError('Unknown phone action.')
+    return {'running':True,**phone.info()}
+speaker=None;signer=None
+def signin_account():
+    if not bridge or not bridge.connected:connected()
+    return read_account(True).get('account')
+def get_signer():
+    global signer
+    if not signer:
+        signer=signin.SignIn(STATE,codex_account=signin_account,codex_start=start_account_login,codex_cancel=cancel_account_login,
+                             codex_pending=lambda:bool(account_login_id),codex_path=CODEX if Path(CODEX).is_file() else None)
+    return signer
+def signin_call(action,params):
+    if action=='status':return get_signer().status()
+    if read_only:raise ValueError('Включён режим только чтения: действия запрещены. Отключите его в настройках.')
+    ident=str(params.get('service',''))
+    if action=='start':
+        if ident=='codex' and remote_host:raise ValueError('Для удалённого устройства войдите в Codex на самом устройстве.')
+        return get_signer().start(ident,console=params.get('console') is True,switch_account=params.get('switch') is True)
+    if action=='code':return get_signer().submit_code(params.get('code',''))
+    if action=='cancel':return get_signer().cancel(ident)
+    raise ValueError('Unknown sign-in action.')
+def speech(action,text=''):
+    global speaker
+    if not speaker:speaker=speak.Speaker(app_dir=APP_DIR,state_dir=STATE)
+    if action=='start':
+        try:speaker.start(str(text)[:8000])
+        except speak.SpeechUnavailable as error:raise ValueError(str(error))
+    elif action=='stop':speaker.stop()
+    return speaker.status()
+def approval_result(entry,decision):
+    """Permission grants use another reply shape than commands and file changes."""
+    if entry.get('kind')=='item/permissions/requestApproval':
+        if decision=='decline':return {'permissions':{},'scope':'turn'}
+        return {'permissions':entry.get('permissions') or {},'scope':'session' if decision=='acceptForSession' else 'turn'}
+    return {'decision':decision}
+def auto_approve_request(message,host):
+    """Answer at once when the user ticked the box. Questions that need typed input are not approvals."""
+    if not auto_approve_enabled() or (host!=remote_host and not safety.full_approve_explicit(STATE)):return False
+    p=message.get('params',{});available=p.get('availableDecisions')
+    if available is not None and 'accept' not in available:return False
+    reason,changes=manual_reason(p,message.get('method'))
+    tid=p.get('threadId') or p.get('thread',{}).get('id')
+    if reason or not journal(p,host,tid,message.get('method'),changes):return False
+    entry={'kind':message.get('method'),'permissions':p.get('permissions')}
+    target=bridge if host==remote_host else watch_backends.get(host)
+    if not target or not target.connected:return False
+    target.respond(message['id'],approval_result(entry,'accept'))
+    notify('auto',tid,host=host,summary=approval_summary(p))
+    return True
 def register_approval(message,host):
     p=message.get('params',{});method=message.get('method')
     tid=p.get('threadId') or p.get('thread',{}).get('id')
     key=(host+'|' if host else '')+str(message['id'])
-    entry={'key':key,'id':message['id'],'threadId':tid,'turnId':p.get('turnId'),'itemId':p.get('itemId'),'host':host,'kind':method,'summary':approval_summary(p),'title':thread_title(tid,host)}
+    entry={'key':key,'id':message['id'],'threadId':tid,'turnId':p.get('turnId'),'itemId':p.get('itemId'),'host':host,'kind':method,'summary':approval_summary(p),'title':thread_title(tid,host),'permissions':p.get('permissions'),'canAccept':p.get('availableDecisions') is None or 'accept' in p['availableDecisions']}
+    reason,changes=manual_reason(p,method)
+    entry.update(params=p,changes=changes,manual=reason or '')
+    if reason and auto_approve_enabled():entry['summary']=(reason+': '+entry['summary'])[:300]
     with approval_lock:approvals[key]=entry
     notify('approval',tid,host=host,summary=entry['summary'])
 def resolve_approvals(method,params,host):
@@ -129,11 +251,15 @@ def resolve_approvals(method,params,host):
             if resolved:approvals.pop(key,None)
 def pending_approvals(host):
     with approval_lock:return [dict(a) for a in approvals.values() if a['host']==host]
+def visible_approvals(host):
+    return [{k:v for k,v in a.items() if k not in ('params','changes','permissions')} for a in pending_approvals(host)]
 def watch_event(host):
     """Event handler for a secondary (watched) device connection."""
     def handler(message):
         method=message.get('method');p=message.get('params',{})
-        if 'id' in message and method and method.endswith('requestApproval'):register_approval(message,host);return
+        if 'id' in message and method and method.endswith('requestApproval'):
+            if not auto_approve_request(message,host):register_approval(message,host)
+            return
         resolve_approvals(method,p,host)
         if method=='turn/completed':
             tid=p.get('threadId') or p.get('thread',{}).get('id')
@@ -145,12 +271,21 @@ def approval_summary(p):
 def event(message):
     global active,status,account_cache_time,account_login_id
     method=message.get('method');p=message.get('params',{})
+    providers._meter('record_codex',method,p)
     if 'id' in message and method and method.endswith('requestApproval'):
-        # Server request: the agent waits for an explicit decision from the user.
-        register_approval(message,remote_host);return
+        # Server request: the agent waits for a decision (the user's, or the ticked box).
+        if not auto_approve_request(message,remote_host):register_approval(message,remote_host)
+        return
     if 'id' in message and method:
         if bridge:bridge.respond(message['id'],error={'code':-32601,'message':'Deck AI does not support '+method})
         return
+    if method in ('item/started','item/completed'):
+        item=p.get('item') or {}
+        if item.get('type')=='fileChange' and item.get('id'):
+            if method=='item/started':
+                file_changes[item['id']]=item.get('changes') or []
+                while len(file_changes)>200:file_changes.pop(next(iter(file_changes)))
+            else:file_changes.pop(item['id'],None)
     resolve_approvals(method,p,remote_host)
     if method in ('account/updated','account/login/completed'):
         account_cache_time=0
@@ -184,7 +319,7 @@ def event(message):
         if failed:failed['status']='error';failed['error']=error;atomic(STATE/'decky-outbox.json',outbox)
 
 def load_state():
-    global thread_id,preferences,selected_models,outbox,remote_host,provider_chats,provider_thread_ids
+    global thread_id,preferences,selected_models,outbox,remote_host,provider_chats,provider_thread_ids,provider
     try:
         remote_host=read_text_state(STATE/'remote-host')
         thread_id=read_text_state(STATE/('thread-id-remote-'+remote_host if remote_host else 'thread-id'))
@@ -201,6 +336,10 @@ def load_state():
     except (OSError,ValueError):outbox=[]
     ensure_custom()
     try:
+        chosen=read_text_state(STATE/'provider').strip()
+        if chosen in ('codex','claude','deepseek','tokenharbor') or (chosen and custom_entry(chosen)):provider=chosen
+    except OSError:pass
+    try:
         saved=json.loads((STATE/'provider-chats.json').read_text())
         for key in provider_chats:provider_chats[key]=saved.get('chats',{}).get(key,{})
         provider_thread_ids.update(saved.get('selected',{}))
@@ -215,6 +354,13 @@ def load_state():
     except (OSError,ValueError,TypeError):watch_hosts=[]
 def valid_host(host):
     return device.valid_ssh_host(host)
+def save_recovered_outbox():
+    """Recovery runs every 10 s: write only when the file would differ."""
+    text=json.dumps(outbox,ensure_ascii=False)
+    try:
+        if (STATE/'decky-outbox.json').read_text()==text:return
+    except (OSError,ValueError):pass
+    atomic_text(STATE/'decky-outbox.json',text)
 def recover_outbox():
     """Confirm persisted sends against server turns; never replay an ambiguous send."""
     global active
@@ -223,7 +369,7 @@ def recover_outbox():
         # Without a persisted turn ID a remote send cannot be confirmed safely.
         for job in outbox:
             if job.get('host','')==remote_host and job.get('status')=='recovering' and not job.get('turnId'):job['status']='error';job['error']='Проверьте удалённый чат перед повторной отправкой.'
-        atomic(STATE/'decky-outbox.json',outbox)
+        save_recovered_outbox()
     for job in list(outbox):
         if job.get('host','')!=remote_host or job.get('status') not in ('recovering','sending'):continue
         try:
@@ -237,7 +383,7 @@ def recover_outbox():
                 matches=[turn for turn in turns if any(item.get('type')=='userMessage' and '\n'.join(part.get('text','') for part in item.get('content',[]) if part.get('type')=='text').strip()==job.get('text','').strip() for item in turn.get('items',[]))]
             if len(matches)!=1:
                 if job['status']=='recovering':
-                    job['status']='error';job['error']='Не удалось подтвердить отправку. Проверьте чат перед повтором.';atomic(STATE/'decky-outbox.json',outbox)
+                    job['status']='error';job['error']='Не удалось подтвердить отправку. Проверьте чат перед повтором.';save_recovered_outbox()
                 continue
             turn=matches[0];state=turn.get('status')
             if state=='inProgress':
@@ -248,7 +394,7 @@ def recover_outbox():
             elif state in ('failed','interrupted'):
                 job['status']='error';job['error']='Ответ остановлен или завершился ошибкой. Проверьте чат перед повтором.'
             if job['threadId']==thread_id:active=any(t.get('status')=='inProgress' for t in turns)
-            atomic(STATE/'decky-outbox.json',outbox)
+            save_recovered_outbox()
         except Exception:
             # Offline is not evidence of a failed send; retry verification later.
             continue
@@ -263,18 +409,28 @@ def connected():
             candidate.connect(None);bridge=candidate;status='Готов' if thread_id else 'Создайте чат';recover_outbox()
         except Exception as exc:
             candidate.close();bridge=None;status='Codex недоступен: '+str(exc)[:170];raise RuntimeError(status)
+ssh_file_cache={}  # path -> (file signature, aliases): shlex is slow and every snapshot asks
+def ssh_aliases(path):
+    try:
+        info=path.stat();signature=(info.st_ino,info.st_size,info.st_mtime_ns,info.st_ctime_ns)
+        cached=ssh_file_cache.get(path)
+        if cached and cached[0]==signature:return cached[1]
+        lines=path.read_text(errors='ignore').splitlines()
+    except OSError:return []
+    found=[]
+    for line in lines:
+        try:parts=shlex.split(line,comments=True)
+        except ValueError:continue
+        if len(parts)<2 or parts[0].lower()!='host':continue
+        for alias in parts[1:]:
+            if alias.startswith('!') or any(ch in alias for ch in '*?[') or alias.lower()=='all':continue
+            found.append(alias)
+    ssh_file_cache[path]=(signature,found);return found
 def ssh_hosts():
     hosts=[];ssh=ROOT/'.ssh'
     for path in [ssh/'config',*sorted((ssh/'config.d').glob('*.conf'))]:
-        try:lines=path.read_text(errors='ignore').splitlines()
-        except OSError:continue
-        for line in lines:
-            try:parts=__import__('shlex').split(line,comments=True)
-            except ValueError:continue
-            if len(parts)<2 or parts[0].lower()!='host':continue
-            for alias in parts[1:]:
-                if alias.startswith('!') or any(ch in alias for ch in '*?[') or alias.lower()=='all':continue
-                if alias not in hosts:hosts.append(alias)
+        for alias in ssh_aliases(path):
+            if alias not in hosts:hosts.append(alias)
     if remote_host and remote_host not in hosts:hosts.insert(0,remote_host)
     return hosts
 def local_empty_thread(ident):
@@ -286,6 +442,10 @@ def local_empty_thread(ident):
         if not remote_host and uuid.UUID(ident).version==4 and not thread.get('preview'):return thread
     except (OSError,ValueError,TypeError,AttributeError):pass
     return None
+def remember_history(key,thread,at):
+    # Full histories include command output: keep only the latest few chats.
+    history_caches.pop(key,None);history_caches[key]=thread;history_cache_times[key]=at
+    while len(history_caches)>HISTORY_CACHE_CHATS:history_caches.pop(next(iter(history_caches)),None)
 def missing_thread(error):
     message=str(error).lower()
     return any(value in message for value in ('no rollout found for thread id','thread not found','thread does not exist'))
@@ -324,23 +484,21 @@ def extract_messages(thread,limit=40):
     for turn in reversed(thread.get("turns", [])):
         for item in reversed(turn.get("items", [])):
             kind = item.get("type")
-            if kind in ("commandExecution", "fileChange"):
-                row = {"id": item.get("id", ""), "role": "tool", "text": tool_text(item), "textEn": tool_text(item, "en"), "attachments": []}
+            # Commands and file edits are the agent's work log, not conversation.
+            if kind == "userMessage":
+                text = "\n".join(part.get("text", "") for part in item.get("content", [])
+                                 if part.get("type") == "text")
+                text = text.split("<environment_context>", 1)[0].strip()
+            elif kind == "agentMessage":
+                text = item.get("text", "").strip()
             else:
-                if kind == "userMessage":
-                    text = "\n".join(part.get("text", "") for part in item.get("content", [])
-                                     if part.get("type") == "text")
-                    text = text.split("<environment_context>", 1)[0].strip()
-                elif kind == "agentMessage":
-                    text = item.get("text", "").strip()
-                else:
-                    continue
-                media = attachments(item)
-                text = display_text(text)
-                if not text and not media:
-                    continue
-                role = "user" if kind == "userMessage" else "assistant"
-                row = {"id": item.get("id", ""), "role": role, "text": text, "attachments": media}
+                continue
+            media = attachments(item)
+            text = display_text(text)
+            if not text and not media:
+                continue
+            role = "user" if kind == "userMessage" else "assistant"
+            row = {"id": item.get("id", ""), "role": role, "text": text, "attachments": media}
             items.append(row)
             if limit is not None and len(items) == limit:
                 return items[::-1]
@@ -356,26 +514,39 @@ def tool_text(item,language='ru'):
     names=', '.join(str(c.get('path','')) for c in changes[:6])
     diff='\n'.join(str(c.get('diff','')) for c in changes[:3] if c.get('diff'))[:1200]
     return (('Files changed: ' if language=='en' else 'Изменены файлы: ')+names+('\n'+diff if diff else '')).strip()
+def scan_entries(folder):
+    try:
+        with os.scandir(folder) as entries:return list(entries)
+    except OSError:return []
 def list_screenshots(directory=None):
     found=[]
-    paths = STEAM.glob('*/760/remote/*/screenshots/*') if directory is None else directory.iterdir() if directory.is_dir() else ()
-    for p in paths:
-        if not p.is_file() or p.parent.name=='thumbnails' or p.suffix.lower() not in ('.png','.jpg','.jpeg','.webp'):continue
-        try:
-            st=p.stat()
-            if st.st_size<4_000_000:found.append({'path':str(p),'name':p.stem,'when':int(st.st_mtime),'size':st.st_size})
-        except OSError:pass
+    folders = STEAM.glob('*/760/remote/*/screenshots') if directory is None else (directory,)
+    for folder in folders:
+        if folder.name=='thumbnails':continue
+        for entry in scan_entries(folder):
+            stem,suffix=os.path.splitext(entry.name)
+            if suffix.lower() not in ('.png','.jpg','.jpeg','.webp'):continue
+            try:
+                if not entry.is_file():continue
+                st=entry.stat()
+                if st.st_size<4_000_000:found.append({'path':entry.path,'name':stem,'when':int(st.st_mtime),'size':st.st_size})
+            except OSError:pass
     return sorted(found,key=lambda x:x['when'],reverse=True)[:50]
 def media_roots():return [p for p in STEAM.glob('*/gamerecordings') if p.is_dir()]
 def list_videos():
     found=[]
-    for root in media_roots():
-        for p in root.rglob('*'):
-            if p.suffix.lower() not in ('.mpd','.mp4','.mkv','.webm','.mov'):continue
+    # A recording holds thousands of chunk files: look at names only, stat just the videos.
+    folders=[str(root) for root in media_roots()]
+    while folders:
+        for entry in scan_entries(folders.pop()):
             try:
-                st=p.stat()
-                if st.st_size<100 and p.suffix.lower()!='.mpd':continue
-                found.append({'path':str(p),'name':p.parent.parent.name+' · '+p.parent.name,'when':int(st.st_mtime),'size':st.st_size})
+                if entry.is_dir(follow_symlinks=False):folders.append(entry.path)
+                suffix=os.path.splitext(entry.name)[1].lower()
+                if suffix not in ('.mpd','.mp4','.mkv','.webm','.mov'):continue
+                st=entry.stat()
+                if st.st_size<100 and suffix!='.mpd':continue
+                parent=Path(entry.path).parent
+                found.append({'path':entry.path,'name':parent.parent.name+' · '+parent.name,'when':int(st.st_mtime),'size':st.st_size})
             except OSError:pass
     return sorted(found,key=lambda x:x['when'],reverse=True)[:40]
 def allowed_image(path):
@@ -470,7 +641,7 @@ def start_account_login():
         try:bridge.request('account/login/cancel',{'loginId':account_login_id},timeout=8)
         except Exception:pass
         account_login_id=''
-    result=bridge.request('account/login/start',{'type':'chatgptDeviceCode'},timeout=20)
+    result=bridge.request('account/login/start',signin.codex_login_params(remote_host),timeout=20)
     account_login_id=result.get('loginId','')
     url=result.get('authUrl') or result.get('verificationUrl')
     if not url:raise RuntimeError('Codex не вернул ссылку для входа.')
@@ -510,7 +681,7 @@ def _get_snapshot():
         messages=[{'id':item.get('id',''),'role':item.get('role','assistant'),'text':display_text(item.get('text','')),'attachments':attachments(item)} for item in chat.get('messages',[])]
         selected_model=chat.get('model') or (provider_models[0]['id'] if provider_models else '')
         account=read_account()
-        return {'ready':True,'status':provider_status,'provider':provider,'account':account.get('account'),'loginPending':bool(account_login_id),'remoteHost':remote_host,'sshHosts':ssh_hosts(),'threads':[{'id':x['id'],'name':x.get('name') or 'New chat','updatedAt':x.get('updatedAt') or x.get('createdAt') or 0} for x in sorted(chats.values(),key=lambda x:x.get('updatedAt',0),reverse=True)],'threadId':selected_id,'messages':messages,'active':provider_active,'models':provider_models,'model':selected_model,'effort':'','tier':'default','videos':cache_media if not remote_host else [],'screenshots':cache_screens if not remote_host else [],'outbox':[],'queueTotal':0,'speechVersion':2,'speechReady':multilingual_ready(APP_DIR),'voiceId':voice_id,'voiceState':voice_state,'voiceText':voice_text,'voiceError':voice_error}
+        return {'ready':True,'status':provider_status,'provider':provider,'account':account.get('account'),'loginPending':bool(account_login_id),'remoteHost':remote_host,'sshHosts':ssh_hosts(),'threads':[{'id':x['id'],'name':x.get('name') or 'New chat','updatedAt':x.get('updatedAt') or x.get('createdAt') or 0} for x in sorted(chats.values(),key=lambda x:x.get('updatedAt',0),reverse=True)],'threadId':selected_id,'messages':messages,'active':provider_active,'models':provider_models,'model':selected_model,'effort':'','tier':'default','videos':cache_media if not remote_host else [],'screenshots':cache_screens,'outbox':[],'queueTotal':0,'speechVersion':2,'speechReady':multilingual_ready(APP_DIR),'voiceId':voice_id,'voiceState':voice_state,'voiceText':voice_text,'voiceError':voice_error,'voiceCommand':voice_command}
     if not remote_host and now-cache_media_time>12:
         cache_screens=list_screenshots();cache_media=list_videos();cache_media_time=now
     if now-model_cache_time>60:
@@ -539,7 +710,7 @@ def _get_snapshot():
                 else:
                     loaded=bridge.request('thread/read',{'threadId':thread_id,'includeTurns':True},timeout=25).get('thread')
                 if not isinstance(loaded,dict):raise RuntimeError('Codex вернул неверную историю диалога.')
-                thread=loaded;history_caches[history_key]=thread;history_cache_times[history_key]=now
+                thread=loaded;remember_history(history_key,thread,now)
             except Exception as exc:
                 if missing_thread(exc) and thread is None:
                     path=STATE/('thread-id-remote-'+remote_host if remote_host else 'thread-id')
@@ -560,7 +731,7 @@ def _get_snapshot():
     models_list=model_catalog;saved_model=selected_models.get(thread_id) or (selected_models.get('') if not thread_id else None) or current_model
     if not saved_model and models_list:saved_model=models_list[0]['id']
     pref=preferences.get(thread_id or '',{}).get(saved_model,{})
-    return {'ready':True,'status':status,'provider':'codex','account':account.get('account'),'loginPending':bool(account_login_id),'remoteHost':remote_host,'sshHosts':ssh_hosts(),'threads':[thread_summary(t) for t in cache],'runningCount':sum(1 for t in cache if thread_running(t,t.get('id')==thread_id,active)),'historyWarning':history_warning,'hasOlderMessages':history_total>len(messages),'threadId':thread_id,'messages':messages,'active':active,'models':models_list,'model':saved_model,'effort':pref.get('effort'),'tier':pref.get('tier','default'),'videos':cache_media if not remote_host else [],'screenshots':cache_screens if not remote_host else [],'outbox':outbox[-200:],'queueTotal':len(outbox),'speechVersion':2,'speechReady':multilingual_ready(APP_DIR),'voiceId':voice_id,'voiceState':voice_state,'voiceText':voice_text,'voiceError':voice_error}
+    return {'ready':True,'status':status,'provider':'codex','account':account.get('account'),'loginPending':bool(account_login_id),'remoteHost':remote_host,'sshHosts':ssh_hosts(),'threads':[thread_summary(t) for t in cache],'runningCount':sum(1 for t in cache if thread_running(t,t.get('id')==thread_id,active)),'historyWarning':history_warning,'hasOlderMessages':history_total>len(messages),'threadId':thread_id,'messages':messages,'active':active,'models':models_list,'model':saved_model,'effort':pref.get('effort'),'tier':pref.get('tier','default'),'videos':cache_media if not remote_host else [],'screenshots':cache_screens,'outbox':outbox[-200:],'queueTotal':len(outbox),'speechVersion':2,'speechReady':multilingual_ready(APP_DIR),'voiceId':voice_id,'voiceState':voice_state,'voiceText':voice_text,'voiceError':voice_error,'voiceCommand':voice_command}
 snapshot_cache={}
 def all_tasks():
     """Running and recent chats from every device visited in this session."""
@@ -571,7 +742,8 @@ def all_tasks():
             if running or index<5:found.append({'host':host,'id':t['id'],'name':t.get('name') or t.get('preview') or default_thread_name(),'updatedAt':t.get('updatedAt') or t.get('createdAt') or 0,'running':running})
     return sorted(found,key=lambda x:(not x['running'],-x['updatedAt']))[:40]
 def snapshot_extras():
-    return {'approvals':pending_approvals(remote_host),'retryIn':max(0,int(retry_at-time.time())) if retry_at else 0,'allTasks':all_tasks(),'loadedModels':len(vosk_models),'readOnly':read_only,'customProviders':[{'id':c['id'],'name':c['name'],'baseUrl':c['baseUrl']} for c in custom_entries],'presets':[{'name':n,'url':u} for n,u in providers.CUSTOM_PRESETS],'watchHosts':watch_hosts,'watchStatus':dict(watch_status),'recentEvents':list(reversed(notifications[-15:]))}
+    auto=safety.auto_approve_status(STATE)  # read fresh each time, once: both fields must agree
+    return {'approvals':visible_approvals(remote_host),'retryIn':max(0,int(retry_at-time.time())) if retry_at else 0,'allTasks':all_tasks(),'loadedModels':len(vosk_models),'readOnly':read_only,'autoApprove':auto['enabled'],'autoApproveRemaining':auto.get('remaining'),'autoApproveFull':safety.full_approve(STATE),'autoApproveDefault':safety.full_approve_is_default(STATE),'autoApproveMinutes':safety.auto_approve_minutes(STATE),'noiseFilter':(STATE/'noise-filter').exists(),'customProviders':[{'id':c['id'],'name':c['name'],'baseUrl':c['baseUrl']} for c in custom_entries],'presets':[{'name':n,'url':u} for n,u in providers.CUSTOM_PRESETS],'watchHosts':watch_hosts,'watchStatus':dict(watch_status),'recentEvents':list(reversed(notifications[-15:]))}
 def _safe_snapshot():
     # A failed backend must not remove settings, provider selection, drafts or
     # the reconnect action from the Game Mode UI.
@@ -594,19 +766,22 @@ def _safe_snapshot():
             'models':previous.get('models',[]),'model':previous.get('model',''),
             'effort':previous.get('effort',''),'tier':previous.get('tier','default'),
             'screenshots':previous.get('screenshots',[]),'videos':previous.get('videos',[]),
-            'outbox':outbox[-200:],'queueTotal':len(outbox),'speechVersion':2,'speechReady':multilingual_ready(APP_DIR),'voiceId':voice_id,'voiceState':voice_state,'voiceText':voice_text,'voiceError':voice_error,**snapshot_extras()}
+            'outbox':outbox[-200:],'queueTotal':len(outbox),'speechVersion':2,'speechReady':multilingual_ready(APP_DIR),'voiceId':voice_id,'voiceState':voice_state,'voiceText':voice_text,'voiceError':voice_error,'voiceCommand':voice_command,**snapshot_extras()}
 def get_snapshot():
     # Snapshot reads and view changes share one lock: an older read cannot
     # return another chat's messages under a newly selected thread ID.
     with snapshot_lock:return {**_safe_snapshot(),'uiLanguage':interface_language()}
 
+# Panel languages (decky/src/i18n.ts). Python texts exist only in Russian and English.
+INTERFACE_LANGUAGES=('en','ru','uk','de','es','fr','pt','zh')
+
 def interface_language():
     try:value=(STATE/'language').read_text().strip()
     except OSError:return 'en'
-    return 'ru' if value=='ru' else 'en'
+    return value if value in INTERFACE_LANGUAGES else 'en'
 
 def set_interface_language(value):
-    if value not in ('ru','en'):raise ValueError('Choose English or Russian.')
+    if value not in INTERFACE_LANGUAGES:raise ValueError('Unsupported interface language.')
     atomic_text(STATE/'language',value+'\n')
     return {'uiLanguage':value}
 cache_screens=[];cache_media=[];cache_media_time=0;model_catalog=[];model_cache_time=0
@@ -625,7 +800,7 @@ def release_idle_models():
     with vosk_lock:
         if vosk_models and voice_state in ('idle','done') and time.monotonic()-vosk_used>VOSK_IDLE_SECONDS:vosk_models.clear()
 def voice_capture(language,silence=0.0):
-    global voice_state,voice_text,voice_error,voice_stop
+    global voice_state,voice_text,voice_error,voice_stop,voice_command
     stop=voice_stop
     from speech_accuracy import prewarm_worker,cancel_worker
     recorder=None;refiner=None
@@ -639,7 +814,7 @@ def voice_capture(language,silence=0.0):
         env=dict(os.environ);env.update({'HOME':str(ROOT),'XDG_RUNTIME_DIR':runtime,'PULSE_SERVER':f'unix:{runtime}/pulse/native','PULSE_COOKIE':str(ROOT/'.config/pulse/cookie')})
         source=subprocess.check_output(['/usr/bin/pactl','get-default-source'],stdin=subprocess.DEVNULL,env=env,text=True,timeout=5).strip()
         if not source or source.endswith('.monitor'):raise RuntimeError('Выбран звук игры вместо микрофона. Выберите микрофон в настройках звука Steam.')
-        recorder=subprocess.Popen(['/usr/bin/ffmpeg','-nostdin','-hide_banner','-loglevel','error','-thread_queue_size','1024','-f','pulse','-i',source,'-ac','1','-ar','16000','-f','s16le','pipe:1'],stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.PIPE,env=env)
+        recorder=subprocess.Popen(['/usr/bin/ffmpeg','-nostdin','-hide_banner','-loglevel','error','-thread_queue_size','1024','-f','pulse','-i',source,*voice_extras.noise_filter_args((STATE/'noise-filter').exists()),'-ac','1','-ar','16000','-f','s16le','pipe:1'],stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.PIPE,env=env)
         recognizer=KaldiRecognizer(vosk_model(model_path),16000) if language in ('ru','en','ru-fast','en-fast') else None
         refiner=prewarm_worker(language,APP_DIR)
         result=[];pcm=[]
@@ -667,10 +842,16 @@ def voice_capture(language,silence=0.0):
         if not language.endswith('-fast'):
             voice_state='processing'
             from speech_accuracy import refine_dictation
-            voice_text=refine_dictation(b''.join(pcm),language,voice_text,APP_DIR,refiner);refiner=None
+            if not getattr(stop,'cancelled',False):
+                stop.worker=refiner
+                voice_text=refine_dictation(b''.join(pcm),language,voice_text,APP_DIR,refiner);refiner=None
         from speech_accuracy import apply_corrections
         voice_text=apply_corrections(voice_text)
+        try:voice_text=voice_extras.correct_game_names(voice_text,voice_extras.game_titles(home=ROOT))
+        except Exception:pass  # an unreadable library must not lose the dictation
         if not voice_text:voice_error='Речь не распознана. Попробуйте ещё раз.'
+        if getattr(stop,'cancelled',False):voice_text='';voice_error=''
+        else:voice_text,voice_command=voice_extras.interpret(voice_text)
     except Exception as exc:voice_error=str(exc)[:280]
     finally:
         if refiner:cancel_worker(refiner)
@@ -682,21 +863,38 @@ def voice_capture(language,silence=0.0):
             recorder.stdout.close();recorder.stderr.close()
         voice_stop=None;voice_state='done'
 def voice_result():
-    return {'voiceId':voice_id,'voiceState':voice_state,'voiceText':voice_text,'voiceError':voice_error}
+    return {'voiceId':voice_id,'voiceState':voice_state,'voiceText':voice_text,'voiceError':voice_error,'voiceCommand':voice_command}
 
+def stop_voice():
+    """Finish the recording. Unlike start_voice it never begins a new one."""
+    global voice_state
+    if voice_state!='recording':return voice_result()
+    if voice_stop:voice_stop.set()
+    voice_state='stopping'
+    # Streaming finalization normally needs just the current audio block.
+    # Bound this wait; the UI already has the live transcript as a fallback.
+    if voice_language.endswith('-fast') and voice_thread:voice_thread.join(timeout=.25)
+    return voice_result()
+def cancel_voice():
+    """Drop the recording and do not spend time recognising it."""
+    global voice_text,voice_error,voice_state,voice_command
+    stop=voice_stop
+    if stop:
+        stop.cancelled=True;stop.set()
+        worker=getattr(stop,'worker',None)
+        if worker:
+            try:worker.kill()
+            except OSError:pass
+        if voice_state=='recording':voice_state='stopping'
+    voice_text='';voice_error='';voice_command=None
+    return voice_result()
 def start_voice(language,silence=0.0):
-    global voice_id,voice_state,voice_text,voice_error,voice_stop,voice_thread,voice_language
-    if voice_state=='recording':
-        if voice_stop:voice_stop.set()
-        voice_state='stopping'
-        # Streaming finalization normally needs just the current audio block.
-        # Bound this wait; the UI already has the live transcript as a fallback.
-        if voice_language.endswith('-fast') and voice_thread:voice_thread.join(timeout=.25)
-        return voice_result()
+    global voice_id,voice_state,voice_text,voice_error,voice_stop,voice_thread,voice_language,voice_command
+    if voice_state=='recording':return stop_voice()
     if voice_state in ('stopping','processing'):return voice_result()
     from speech_accuracy import SPEECH_LANGUAGES
     if language not in SPEECH_LANGUAGES and language not in ('auto','ru-fast','en-fast'):raise ValueError('Выберите язык распознавания из списка.')
-    voice_id=uuid.uuid4().hex;voice_language=language;voice_text='';voice_error='';voice_stop=threading.Event();voice_state='recording'
+    voice_id=uuid.uuid4().hex;voice_language=language;voice_text='';voice_error='';voice_command=None;voice_stop=threading.Event();voice_state='recording'
     voice_thread=threading.Thread(target=voice_capture,args=(voice_language,silence),daemon=True);voice_thread.start()
     return voice_result()
 def save_settings(model,effort,tier):
@@ -774,7 +972,7 @@ def dispatch_provider_job(job):
             entry=custom_entry(source)
             if not entry:raise RuntimeError('Подключение удалено. Выберите другой сервис.')
             answer=providers.custom_reply(entry,job['model'],job['prior'],job['text'],job.get('images',[]))
-        else:answer=providers.claude_code_reply(job['model'],ident,job['text'],str(ROOT),job.get('resume',False))
+        else:answer=providers.claude_code_reply(job['model'],ident,job['text'],str(ROOT),job.get('resume',False),auto_approve=auto_approve_enabled(),rules=providers.agent_rules(),state_dir=STATE)
         chat['messages'].append({'id':str(uuid.uuid4()),'role':'assistant','text':answer});provider_status=provider_label(source)+' ответил'
     except Exception as exc:
         error=str(exc)[:450];chat['messages'].append({'id':str(uuid.uuid4()),'role':'assistant','text':'Error: '+error});provider_status=error
@@ -901,7 +1099,7 @@ def decide_approval(ident,decision):
         if not entry:return {'decided':False,'alreadyResolved':True}
         target=bridge if entry['host']==remote_host else watch_backends.get(entry['host'])
         if not target or not target.connected:raise RuntimeError('Нет соединения с Codex.')
-        target.respond(entry['id'],{'decision':decision});approvals.pop(str(ident),None)
+        target.respond(entry['id'],approval_result(entry,decision));approvals.pop(str(ident),None)
     return {'decided':True}
 def unload_models():
     with vosk_lock:vosk_models.clear()
@@ -978,9 +1176,13 @@ def _call(method,params):
     if method=='update_begin':
         if params.get('workspaceClean') is not True:raise ValueError('Save file edits and send or remove attachments before updating.')
         return get_updater().begin(params.get('version'),guard=update_busy)
+    if method=='update_rollback':
+        if params.get('workspaceClean') is not True:raise ValueError('Save file edits and send or remove attachments before updating.')
+        return get_updater().begin_rollback(params.get('version'),guard=update_busy)
 
     global thread_id,cache_time,status,active,remote_host,bridge,model_cache_time,account_cache_time,cache_media_time,model_catalog,account_cache,provider,provider_active,provider_status
     params=params or {}
+    if read_only and method=='auto_approve_options':raise ValueError('Включён режим только чтения: действия запрещены. Отключите его в настройках.')
     if read_only and method in READ_ONLY_BLOCKED:raise ValueError('Включён режим только чтения: действия запрещены. Отключите его в настройках.')
     if method in ("repair_status", "repair_screenshots", "repair_inspect", "repair_command"):
         return launch_repair_call(method, params)
@@ -1003,6 +1205,22 @@ def _call(method,params):
     if method=='custom_remove':return remove_custom_provider(str(params.get('id','')))
     if method=='watch':return set_watch(params.get('hosts'))
     if method=='read_only':return set_read_only(params.get('value'))
+    if method=='auto_approve':return set_auto_approve(params.get('value') is True)
+    if method=='auto_approve_options':return set_auto_approve_options(params.get('full'),params.get('minutes'))
+    if method=='signin':return signin_call(str(params.get('action','status')),params)
+    if method=='speech':return speech(str(params.get('action','status')),params.get('text',''))
+    if method=='phone':return phone_call(str(params.get('action','')),params.get('value'))
+    if method=='tool':
+        name=str(params.get('name',''))
+        with maintenance_lock:  # an update must not cut a restore or deletion in half
+            if toolbox.TOOLS.get(name,(None,False))[1] and updates.updating(STATE):
+                raise ValueError('Deck AI обновляется. Повторите после завершения.')
+            return toolbox.call(name,params.get('args'),{'home':ROOT,'state':STATE,'read_only':read_only})
+    if method=='tool_result':return toolbox.result(params.get('job',''))
+    if method=='noise_filter':
+        if params.get('value') is True:atomic_text(STATE/'noise-filter','on\n')
+        else:(STATE/'noise-filter').unlink(missing_ok=True)
+        return {'noiseFilter':(STATE/'noise-filter').exists()}
     if method=='queue_front':return queue_front(str(params.get('id','')))
     if method=='queue_remove':return queue_remove(str(params.get('id','')))
     if method in ('file_list','file_read','file_write'):return files_call(method[5:],params)
@@ -1010,7 +1228,10 @@ def _call(method,params):
         target=str(params.get('provider','codex'))
         if target not in ('codex','claude','deepseek','tokenharbor') and not custom_entry(target):raise ValueError('Неизвестный источник моделей.')
         if provider_active:raise RuntimeError('Дождитесь ответа текущей модели перед переключением.')
-        provider=target;provider_status='Готов';return get_snapshot()
+        provider=target;provider_status='Готов'
+        try:atomic_text(STATE/'provider',target)
+        except OSError:pass
+        return get_snapshot()
     if method=='provider_key':
         if provider=='deepseek':providers.save_openrouter_key(str(params.get('key','')))
         elif provider=='tokenharbor':providers.save_tokenharbor_key(str(params.get('key','')))
@@ -1048,8 +1269,7 @@ def _call(method,params):
         try:
             thread=local_empty_thread(thread_id)
             if thread is None:_,thread=bridge.select_thread(thread_id)
-            history_caches[(remote_host,thread_id)]=thread
-            history_cache_times[(remote_host,thread_id)]=time.time()
+            remember_history((remote_host,thread_id),thread,time.time())
             active=any(t.get('status')=='inProgress' for t in thread.get('turns',[]))
             status='Deck AI работает…' if active else 'Готов'
         except Exception as exc:status=str(exc)[:160]
@@ -1082,6 +1302,8 @@ def _call(method,params):
         if turn:bridge.request('turn/interrupt',{'threadId':thread_id,'turnId':turn['id']});active=False;status='Ответ остановлен'
         return {'stopped':True}
     if method=='video_frames':return {'frames':video_frames(params.get('path',''))}
+    if method=='voice_stop':return stop_voice()
+    if method=='voice_cancel':return cancel_voice()
     if method=='voice':return start_voice(params.get('language','en'),float(params.get('silence') or 0))
     if method=='open_window':
         launcher=Path.home()/'.local/bin/deck-voice'
@@ -1092,7 +1314,7 @@ VIEW_COMMANDS={'send','retry','stop','settings','older_messages','snapshot','ref
 def call(method,params):
     global maintenance_inflight
     if stopping.is_set():raise RuntimeError('Deck AI перезапускается. Откройте панель снова через несколько секунд.')
-    if method=='update_begin':
+    if method in ('update_begin','update_rollback'):
         with maintenance_lock:return _call(method,params)
     if method in UPDATE_BLOCKED:
         with maintenance_lock:
@@ -1114,17 +1336,20 @@ def pump():
     failures=0
     while not stopping.is_set():
         try:
+            release_idle_models()  # first: an unreachable Codex must not keep Vosk in memory
             if provider=='codex':
                 connected();failures=0;retry_at=0.0
                 if int(time.monotonic())%10==0:recover_outbox()
                 if not updates.updating(STATE):dispatch()
-                release_idle_models();stopping.wait(1)
-            else:release_idle_models();stopping.wait(2)
+                stopping.wait(1)
+            else:stopping.wait(2)
         except Exception:
             # Exponential backoff (5s..30s); the UI shows the countdown.
             failures+=1;delay=min(30,5*failures);retry_at=time.time()+delay;stopping.wait(delay)
 def main():
     load_state();reconcile_watchers()
+    try:safety.apply_default_approval(STATE)
+    except OSError:pass  # no record, no automatic approval
     try:
         import library_art
         library_art.start_setup_worker(PLUGIN_DIR,ROOT,STATE)
@@ -1143,6 +1368,9 @@ def main():
         with submission_lock:stopping.set()
         print('Deck AI bridge lifecycle: '+reason,file=sys.stderr,flush=True)
         for stop in list(watch_stops.values()):stop.set()
+        if phone:phone.stop()
+        if speaker:speaker.stop()
+        if signer:signer.close()
         # Do this before returning from main: Python's interpreter-exit hook
         # otherwise shuts down the pool while a snapshot still uses it.
         jobs.shutdown(wait=True)

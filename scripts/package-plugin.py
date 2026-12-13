@@ -2,7 +2,7 @@
 """One explicit file map for ZIP releases and local Decky installation."""
 import hashlib
 from pathlib import Path
-RUNTIME=('backend.py','chat_media.py','providers.py','speech_accuracy.py','deck_share.py','speech-languages.json','updates.py','keyboard_layout.py')
+RUNTIME=('backend.py','chat_media.py','providers.py','speech_accuracy.py','deck_share.py','speech-languages.json','updates.py','keyboard_layout.py','steam_tools.py','safety.py','toolbox.py','games.py','maintenance.py','performance.py','voice_extras.py','phone_remote.py','device_memory.py','usage_meter.py','speak.py','claude_hook.py','signin.py','scripts/install-codex.py','scripts/vendor/codex-install-0.166.0.sh')
 REPAIR_FILES=('launch_repair.py','repair_remote.py','repair-web/index.html','repair-web/app.js','repair-web/style.css')
 REPAIR_FILES+=tuple('artwork/'+name for name in ('capsule.png','header.png','hero.png','logo.png','icon.png','manifest.json'))
 WHEEL='websockets-15.0.1-py3-none-any.whl'

@@ -9,11 +9,28 @@ import importAssets from "rollup-plugin-import-assets";
 
 const manifest = JSON.parse(fs.readFileSync("plugin.json", "utf8"));
 
+// Locale files are keyed by the Russian source; the bundle needs only the
+// values, in the order of the English table (see i18n.ts).
+function compactLocales() {
+  return {
+    name: "compact-locales",
+    transform(code, id) {
+      if (!/\/src\/locales\/\w+\.json$/.test(id)) return null;
+      const source = fs.readFileSync("src/i18n.ts", "utf8");
+      const table = source.slice(source.indexOf("export const english"));
+      const english = new Function("return " + table.slice(table.indexOf("{"), table.indexOf("\n};") + 2))();
+      const locale = JSON.parse(code);
+      return { code: `export default ${JSON.stringify(Object.keys(english).map(key => locale[key]))};`, map: null };
+    },
+  };
+}
+
 export default {
   input: "./src/index.tsx",
   plugins: [
     typescript(),
-    json(),
+    compactLocales(),
+    json({ exclude: "src/locales/**" }),
     commonjs(),
     nodeResolve({ browser: true }),
     externalGlobals({

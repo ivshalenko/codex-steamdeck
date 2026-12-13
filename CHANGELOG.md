@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.0.0-rc.27
+
+**Read before updating: Deck AI now approves everything by default.** After this update the agent runs commands, changes files, deletes games and saves and formats drives without asking. Deleted data cannot be recovered. To be asked before deleting, untick "Approve everything, including deleting and formatting" in Settings; to be asked about every action, also untick "Approve everything without asking".
+
+- Steam's back arrow stays on the main chat screen only; in inner screens and while typing a "Back" button at the bottom goes one step back inside Deck AI. While the Steam keyboard is open only the logo, a large window with the typed text and a bottom row with Back, voice, clear and send remain.
+- Self-check watches the Steam keyboard for taps whose release never arrives (counts only) and warns once.
+- The chat shows only the conversation: commands and file changes no longer appear in it. The desktop app chat scrolls by dragging with a finger.
+- Fixed: toggles labelled "Game", the chosen AI service forgotten after a restart, a hidden recording on X outside the chat, tool results off screen, copy buttons without feedback, Deck screenshots unavailable with a remote computer, a lost draft after choosing a model.
+- Sign-in in the browser for Codex, Claude Code and OpenRouter, a step-by-step first run, a calmer chat view, hold-to-talk, one-hand mode and six more panel languages.
+- Panel "Tools": self-check, plugin restore after a SteamOS update, storage cleanup, save backups, Proton diagnosis, performance profiles with MangoHud measurement, problem report, usage counters, device memory, update rollback and stable/Beta channels.
+- Voice: game names from your library, "send", "clear" and "repeat" commands, optional noise suppression.
+- Phone as a keyboard over the home network, off by default, plain HTTP.
+- "Approve everything without asking": one checkbox shared by the desktop app and the Decky panel. It is on by default together with a second box, "approve everything", so nothing asks, deleting and formatting included; a notice says so once and either box can be unticked. The default does not reach watched devices until the second box is ticked by hand. Read-only mode overrides both; every approval is journaled and appears in the event history; the boxes stay as set until changed (a 30 or 60 minute limit is optional). With only the first box, deleting games or saves and formatting disks still ask. With Claude Code it runs without prompts, with the same check applied by a hook on every tool call. Permission requests are now answered in the correct protocol shape from Decky.
+- Agents on the Deck get standing installation rules and `steam_tools.py`: install SteamGridDB and Decky LSFG-VK through Decky Loader, then add the game to Steam under a clean title.
+- Narrow Decky panel: one header row, secondary actions behind "+", a readable multi-line draft, Cancel while recording and an accurate-recognition switch.
+
 ## 1.0.0-rc.26
 
 - Create an executable Deck AI shortcut on the user's actual XDG desktop during app installation and updates, in addition to the application menu and Steam library entries.

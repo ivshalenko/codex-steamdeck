@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import ts from 'typescript';
-import {english,getUILanguage,setUILanguage,subscribeUILanguage,t,systemText,speechLanguageName,languageKey} from '../src/i18n.ts';
+import {english,uiLanguages,getUILanguage,setUILanguage,subscribeUILanguage,t,systemText,speechLanguageName,languageKey} from '../src/i18n.ts';
 
 test('UI language persists across views without changing stored conversations or voice settings',()=>{
  const original=Object.getOwnPropertyDescriptor(globalThis,'localStorage');
@@ -42,7 +42,7 @@ test('storage failure does not prevent changing the current interface language',
 test('every static UI translation exists and keeps its interpolation fields',()=>{
  const fields=value=>[...value.matchAll(/\{\d+\}/g)].map(m=>m[0]).sort();
  for(const [source,value] of Object.entries(english))assert.deepEqual(fields(value),fields(source),source);
- for(const name of ['index.tsx','repair-panel.tsx','launch-repair.ts','game-context.ts','updates-panel.tsx','library-panel.tsx']){
+ for(const name of ['index.tsx','repair-panel.tsx','launch-repair.ts','game-context.ts','updates-panel.tsx','library-panel.tsx','answer.tsx','auto-approve.tsx','licences.tsx','onboarding.tsx','controls.tsx','tools-panel.tsx','phone-client.ts','jobs.ts','voice-command.ts','phone.ts']){
   const source=fs.readFileSync(new URL('../src/'+name,import.meta.url),'utf8');
   const tree=ts.createSourceFile(name,source,ts.ScriptTarget.Latest,true,name.endsWith('.tsx')?ts.ScriptKind.TSX:ts.ScriptKind.TS);
   function visit(node){
@@ -64,4 +64,45 @@ test('a fresh view starts in English and an explicit Russian choice survives rel
   Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{getItem:()=> 'ru'}});
   const russian=await import('../src/i18n.ts?chosen-russian');assert.equal(russian.getUILanguage(),'ru');
  }finally{if(original)Object.defineProperty(globalThis,'localStorage',original);else delete globalThis.localStorage;}
+});
+
+const locales=Object.fromEntries(uiLanguages.map(([code])=>code).filter(code=>code!=='ru'&&code!=='en')
+ .map(code=>[code,JSON.parse(fs.readFileSync(new URL('../src/locales/'+code+'.json',import.meta.url),'utf8'))]));
+
+test('every language translates every string and keeps its interpolation fields',()=>{
+ const fields=value=>[...value.matchAll(/\{\d+\}/g)].map(m=>m[0]).sort();
+ assert.deepEqual(Object.keys(locales).sort(),['de','es','fr','pt','uk','zh']);
+ for(const [code,locale] of Object.entries(locales)){
+  assert.deepEqual(Object.keys(english).filter(key=>!locale[key]),[],code+': missing');
+  assert.deepEqual(Object.keys(locale).filter(key=>!(key in english)),[],code+': unknown');
+  for(const [source,value] of Object.entries(locale)){
+   assert.deepEqual(fields(value),fields(source),code+': '+source);
+   assert.equal((value.match(/[{}]/g)||[]).length,(source.match(/[{}]/g)||[]).length,code+': '+source);
+  }
+ }
+});
+
+test('other languages are selectable, translate system text and persist',async()=>{
+ const original=Object.getOwnPropertyDescriptor(globalThis,'localStorage');
+ try{
+  for(const [code,locale] of Object.entries(locales)){
+   setUILanguage(code);assert.equal(getUILanguage(),code);
+   assert.equal(t('Настройки'),locale['Настройки']);
+   assert.equal(t('Нет связи · повтор через {0} с',7),locale['Нет связи · повтор через {0} с'].replace('{0}','7'));
+   assert.equal(systemText('Свободно 5 ГБ.'),locale['Свободно {0} ГБ.'].replace('{0}','5'));
+   assert.equal(t('/home/deck/Мои файлы'),'/home/deck/Мои файлы');
+  }
+  setUILanguage('de');assert.equal(speechLanguageName('es','испанский'),'Spanisch');
+  Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{getItem:()=>'zh'}});
+  assert.equal((await import('../src/i18n.ts?chosen-chinese')).getUILanguage(),'zh');
+  Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{getItem:()=>'xx'}});
+  assert.equal((await import('../src/i18n.ts?unknown-choice')).getUILanguage(),'en');
+ }finally{setUILanguage('ru');if(original)Object.defineProperty(globalThis,'localStorage',original);else delete globalThis.localStorage;}
+});
+
+test('every sign-in status from signin.py has a translation',()=>{
+ const source=fs.readFileSync(new URL('../../signin.py',import.meta.url),'utf8');
+ const blocks=[...source.matchAll(/^(?:MESSAGES|ERRORS) = \{\n([\s\S]*?)^\}/gm)];
+ assert.equal(blocks.length,2);
+ for(const [,block] of blocks)for(const [,ru] of block.matchAll(/'\w+': \('([^']+)'/g))assert.ok(english[ru],ru);
 });

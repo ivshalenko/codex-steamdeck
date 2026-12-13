@@ -1,5 +1,235 @@
+import de from './locales/de.json' with {type:'json'};
+import es from './locales/es.json' with {type:'json'};
+import fr from './locales/fr.json' with {type:'json'};
+import pt from './locales/pt.json' with {type:'json'};
+import uk from './locales/uk.json' with {type:'json'};
+import zh from './locales/zh.json' with {type:'json'};
 // Static interface text only. Never translate conversation bodies or file content.
 export const english:Readonly<Record<string,string>> = {
+ "Применить": "Apply",
+ "Инструменты": "Tools",
+ "Что на экране?": "What's on screen?",
+ "Что на этом снимке экрана? Объясни, что происходит и что мне делать дальше.": "What is on this screenshot? Explain what is happening and what I should do next.",
+ " · {0} мин": " · {0} min",
+ "Подробнее и восстановить": "Details and restore",
+ "Нет сообщения, которое можно повторить.": "There is no message to repeat.",
+ "Текст с телефона добавлен в черновик": "Text from the phone was added to the draft",
+ "Подавление шума микрофона": "Microphone noise suppression",
+ "Голосом можно сказать «отправь», «сотри» или «повтори».": "You can say “send”, “clear” or “repeat”.",
+ "Вернуть версию {0}?": "Restore version {0}?",
+ "Вернуть версию {0}": "Restore version {0}",
+ "Текущая версия {0} будет заменена предыдущей. Чаты, настройки и модели сохраняются.": "The current version {0} will be replaced with the previous one. Chats, settings and models are kept.",
+ "Вернуть": "Restore",
+ "Beta — стабильные и предварительные выпуски. При автоматическом канале предварительная версия получает Beta, стабильная — только стабильные.": "Beta includes stable and preview releases. On the automatic channel a preview version receives Beta, a stable one only stable releases.",
+ "Выполняется…": "Working…",
+ "Самопроверка и восстановление": "Self-check and recovery",
+ "Телефон как клавиатура": "Phone as a keyboard",
+ "Игры: Proton, профили, сохранения": "Games: Proton, profiles, saves",
+ "Профили и батарея": "Profiles and battery",
+ "Игры Heroic (GOG и Epic)": "Heroic games (GOG and Epic)",
+ "Хранилище": "Storage",
+ "Отчёт о проблеме": "Problem report",
+ "Журнал действий": "Action journal",
+ "Расход токенов": "Token usage",
+ "Память об этом Deck": "Memory about this Deck",
+ "Режим только чтения: действия, меняющие устройство, отключены.": "Read-only mode: actions that change the device are disabled.",
+ "Восстановить плагины": "Restore plugins",
+ "Проверить ещё раз": "Check again",
+ "Откройте адрес на телефоне в той же сети и введите код. Текст с телефона попадает в черновик чата и сам не отправляется.": "Open the address on a phone on the same network and enter the code. Text from the phone goes into the chat draft and is not sent by itself.",
+ "Включить подключение телефона": "Turn on phone connection",
+ "Слишком много неверных кодов. Подождите несколько минут.": "Too many wrong codes. Wait a few minutes.",
+ "✓ Телефон подключён": "✓ Phone connected",
+ "Код истёк. Запросите новый.": "The code expired. Request a new one.",
+ "Код действует ещё {0} с": "Code valid for {0}s",
+ "Отключится без активности через {0} мин": "Turns off after {0} min of inactivity",
+ "QR с адресом для телефона": "QR code with the phone address",
+ "Обычный HTTP в локальной сети: другие устройства в ней могут прочитать или подменить код, сеанс и сообщения. Используйте только в сети, которой доверяете.": "Plain HTTP on the local network: other devices on it may read or alter the pairing code, session and messages. Use only on a network you trust.",
+ "Разрешить отправку с телефона": "Allow sending from the phone",
+ "Разрешить отправку с телефона?": "Allow sending from the phone?",
+ "Подключённый телефон сможет сам отправлять сообщения ИИ в текущий чат. При включённом «⚡ Авто» отправка с телефона не работает.": "The paired phone will be able to send messages to the AI in the current chat. Sending from the phone does not work while “⚡ Auto” is on.",
+ "Новый код (отключит телефон)": "New code (disconnects the phone)",
+ "Выключить": "Turn off",
+ "Найти игру…": "Find a game…",
+ " · не из Steam": " · non-Steam",
+ "Показать ещё": "Show more",
+ "Игры не найдены.": "No games found.",
+ "Батарея": "Battery",
+ "Баланс": "Balanced",
+ "Плавность": "Smooth",
+ "Замер без ограничения": "Uncapped baseline",
+ "Кадр, мс": "Frame time, ms",
+ "Батарея, Вт": "Battery, W",
+ "CPU, Вт": "CPU, W",
+ "GPU, Вт": "GPU, W",
+ "Изменить версию Proton?": "Change the Proton version?",
+ "По умолчанию Steam": "Steam default",
+ "Версия Proton изменена. Подействует при следующем запуске.": "Proton version changed. It applies at the next launch.",
+ "Эта версия уже выбрана.": "This version is already selected.",
+ "Применить профиль?": "Apply the profile?",
+ "Изменятся параметры запуска игры и настройки MangoHud. Это можно отменить.": "The game launch options and MangoHud settings will change. This can be undone.",
+ "Показать версию и рейтинг ProtonDB": "Show version and ProtonDB rating",
+ "Сейчас: {0}": "Current: {0}",
+ " · отчётов: {0}": " · reports: {0}",
+ "Предложение: {0}": "Suggestion: {0}",
+ "Версия Proton": "Proton version",
+ "Применить версию": "Apply version",
+ "Вернуть прежнюю версию Proton?": "Restore the previous Proton version?",
+ "Возвращено: {0}": "Restored: {0}",
+ "Отменить выбор Proton": "Undo Proton choice",
+ "Не запускается": "Does not start",
+ "Разобрать логи": "Analyse logs",
+ "Прочитаны логи: {0}": "Logs read: {0}",
+ "Профиль производительности": "Performance profile",
+ "Профиль «{0}» применён": "Profile “{0}” applied",
+ "Копировать параметры запуска": "Copy launch options",
+ "Отменить профиль?": "Undo the profile?",
+ "Отменить профиль": "Undo profile",
+ "Верните в «Параметры запуска»: {0}": "Put this back into Launch Options: {0}",
+ "Профиль отменён.": "Profile undone.",
+ "Сравнить с замером без ограничения": "Compare with the uncapped baseline",
+ "Сравнить замеры": "Compare measurements",
+ "Сохранения": "Saves",
+ "Сохранения не найдены.": "No saves found.",
+ "Копия создана: {0}": "Backup created: {0}",
+ " · пропущено: {0}": " · skipped: {0}",
+ "Сделать копию сохранений": "Back up saves",
+ "Показать копии": "Show backups",
+ "Копий пока нет.": "No backups yet.",
+ "Восстановить сохранения?": "Restore saves?",
+ "Сначала закройте игру. Файлы из копии заменят текущие; перед этим будет сделана копия текущих.": "Close the game first. Files from the backup replace the current ones; the current ones are backed up before that.",
+ "Восстановить": "Restore",
+ "Восстановлено файлов: {0}": "Files restored: {0}",
+ " · перед восстановлением": " · before restore",
+ "Заряд: {0}%": "Charge: {0}%",
+ " · расход {0} Вт": " · drawing {0} W",
+ "Осталось примерно {0} мин": "About {0} min left",
+ "До полного заряда примерно {0} мин": "About {0} min to full",
+ "Батарея не найдена.": "No battery found.",
+ "Применённые профили": "Applied profiles",
+ "Профили пока не применялись. Выберите игру в разделе «Игры».": "No profiles applied yet. Choose a game under Games.",
+ "Файл обмена: deck-ai-profiles.json в домашней папке. Импорт только сохраняет настройки, ничего не применяя.": "Exchange file: deck-ai-profiles.json in the home folder. Import only saves settings and applies nothing.",
+ "Экспортировано профилей: {0}": "Profiles exported: {0}",
+ "Экспорт профилей": "Export profiles",
+ "Импортировать профили?": "Import profiles?",
+ "Настройки из файла заменят одноимённые сохранённые профили.": "Settings from the file replace saved profiles with the same name.",
+ "Импорт": "Import",
+ "Импортировано профилей: {0}": "Profiles imported: {0}",
+ "Импорт профилей": "Import profiles",
+ "Установленных игр Heroic не найдено.": "No installed Heroic games found.",
+ " · уже в Steam": " · already in Steam",
+ " · такое название уже есть в Steam": " · this name is already in Steam",
+ " · папка игры недоступна": " · game folder unavailable",
+ "Попросить агента добавить в Steam": "Ask the agent to add to Steam",
+ "Копировать команду добавления": "Copy the add command",
+ "кэш шейдеров": "shader cache",
+ "префикс Proton": "Proton prefix",
+ "Удалить безвозвратно?": "Delete permanently?",
+ "Удалено: {0} · освобождено {1}": "Deleted: {0} · freed {1}",
+ "Всего кэшей и префиксов: {0}": "Caches and prefixes in total: {0}",
+ "Часть библиотек Steam недоступна (вставьте SD-карту).": "Some Steam libraries are unavailable (insert the SD card).",
+ "Удалить выбранное ({0}) · {1}": "Delete selected ({0}) · {1}",
+ "Игра не установлена": "Game not installed",
+ "Защищено: ": "Protected: ",
+ "Отчёт собирается на устройстве и никуда не отправляется. Проверьте текст перед тем, как кому-то его передать.": "The report is built on this device and is not sent anywhere. Review the text before giving it to anyone.",
+ "Собрать отчёт": "Build report",
+ "Действия, разрешённые автоматически (до 50 последних).": "Actions approved automatically (last 50 at most).",
+ "Записей пока нет.": "No entries yet.",
+ "Расход пока не учтён.": "No usage recorded yet.",
+ "Сбросить счётчики?": "Reset counters?",
+ "Накопленный расход будет забыт.": "Recorded usage will be forgotten.",
+ "Сбросить счётчики": "Reset counters",
+ "Что Deck AI помнит об установленном и исправленном на этом устройстве.": "What Deck AI remembers about things installed and fixed on this device.",
+ "Забыть эту запись?": "Forget this entry?",
+ "Забыть": "Forget",
+ "Запросов: {0} · токенов на входе: {1} · на выходе: {2} · стоимость: {3}": "Requests: {0} · tokens in: {1} · out: {2} · cost: {3}",
+ "Микрофон выбран.": "A microphone is selected.",
+ "Не найдена утилита pactl.": "The pactl tool was not found.",
+ "Обновите SteamOS или переустановите пакет libpulse.": "Update SteamOS or reinstall the libpulse package.",
+ "Микрофон не найден.": "No microphone found.",
+ "Вместо микрофона выбран звук игры.": "Game audio is selected instead of a microphone.",
+ "Откройте настройки звука Steam и выберите микрофон.": "Open Steam audio settings and select a microphone.",
+ "Микрофон выключен (без звука).": "The microphone is muted.",
+ "Включите микрофон в настройках звука Steam.": "Unmute the microphone in Steam audio settings.",
+ "Звуковая служба не отвечает.": "The audio service is not responding.",
+ "Перезагрузите Steam Deck и повторите проверку.": "Restart the Steam Deck and check again.",
+ "Интернет работает.": "The internet works.",
+ "Нет доступа к интернету.": "No internet access.",
+ "Проверьте Wi-Fi в настройках Steam.": "Check Wi-Fi in Steam settings.",
+ "Часть сервисов (OpenAI, Anthropic, GitHub) недоступна.": "Some services (OpenAI, Anthropic, GitHub) are unreachable.",
+ "Проверьте VPN, прокси или повторите позже.": "Check your VPN or proxy, or try later.",
+ "Steam запущен.": "Steam is running.",
+ "Steam не запущен.": "Steam is not running.",
+ "Запустите Steam: без него не работают плагины и добавление игр.": "Start Steam: plugins and adding games need it.",
+ "Decky Loader работает.": "Decky Loader is running.",
+ "Decky Loader не установлен.": "Decky Loader is not installed.",
+ "Decky Loader установлен, но не запущен.": "Decky Loader is installed but not running.",
+ "Перезагрузите Steam Deck.": "Restart the Steam Deck.",
+ "Установите Decky Loader официальным установщиком с decky.xyz в режиме рабочего стола. Пароль администратора вводите только сами.": "Install Decky Loader with the official installer from decky.xyz in Desktop Mode. Type the administrator password only yourself.",
+ "Плагин {0} установлен.": "Plugin {0} is installed.",
+ "Плагин {0} не установлен.": "Plugin {0} is not installed.",
+ "Нажмите «Восстановить плагины» или установите его из магазина Decky.": "Press “Restore plugins” or install it from the Decky store.",
+ "Слой lsfg-vk установлен.": "The lsfg-vk layer is installed.",
+ "Слой lsfg-vk не установлен.": "The lsfg-vk layer is not installed.",
+ "Откройте Decky LSFG-VK и нажмите Install LSFG-VK.": "Open Decky LSFG-VK and press Install LSFG-VK.",
+ "{0} установлен (вход в аккаунт не проверяется).": "{0} is installed (sign-in is not checked).",
+ "{0} не найден.": "{0} was not found.",
+ "Установите Codex из настроек Deck AI.": "Install Codex from Deck AI settings.",
+ "Установите Claude Code по официальной инструкции Anthropic.": "Install Claude Code following Anthropic's official instructions.",
+ "Свободно {0} ГБ.": "{0} GB free.",
+ "Почти нет места. Свободно {0} ГБ.": "Almost out of space. {0} GB free.",
+ "Мало места. Свободно {0} ГБ.": "Low on space. {0} GB free.",
+ "Откройте «Хранилище» и удалите лишние кэши шейдеров или игры.": "Open Storage and delete unneeded shader caches or games.",
+ "Проверка не выполнилась: ": "The check failed: ",
+ "Повторите проверку.": "Run the check again.",
+ "Все ранее установленные компоненты на месте.": "All previously installed components are present.",
+ "После обновления SteamOS пропали: {0}.": "Missing after the SteamOS update: {0}.",
+ "Пропали: {0}.": "Missing: {0}.",
+ "Нажмите «Восстановить плагины».": "Press “Restore plugins”.",
+ "Установите Decky Loader официальным установщиком с decky.xyz в режиме рабочего стола. Пароль администратора вводите только сами. Затем нажмите «Восстановить плагины».": "Install Decky Loader with the official installer from decky.xyz in Desktop Mode. Type the administrator password only yourself. Then press “Restore plugins”.",
+ "Восстанавливать нечего.": "Nothing to restore.",
+ "Не всё удалось восстановить. Проверьте сеть и повторите.": "Not everything could be restored. Check the network and try again.",
+ "Плагины восстановлены.": "Plugins restored.",
+ "Внутри есть смонтированный диск или недоступные файлы.": "It contains a mounted drive or unreadable files.",
+ "Эта игра сейчас запущена.": "This game is running now.",
+ "Префикс игры не из Steam: в нём могут быть сохранения.": "Prefix of a non-Steam game: it may contain saves.",
+ "Этот префикс использует игра не из Steam.": "A non-Steam game uses this prefix.",
+ "Служебный префикс Steam.": "Steam service prefix.",
+ "Не удалось прочитать список игр не из Steam.": "Could not read the list of non-Steam games.",
+ "Удаление сотрёт настройки и сохранения, которых нет в Steam Cloud.": "Deleting erases settings and saves that are not in Steam Cloud.",
+ "Такого кэша или префикса нет в отчёте.": "This cache or prefix is not in the report.",
+ "Путь ведёт за пределы библиотеки.": "The path leads outside the library.",
+ "Не удалось удалить: ": "Could not delete: ",
+ "Задача не найдена. Запустите её ещё раз.": "Task not found. Start it again.",
+ "Нет замеров для сравнения. Поиграйте с каждым профилем две-три минуты.": "No measurements to compare. Play two or three minutes with each profile.",
+ "на ProtonDB нет отчётов об этой игре": "ProtonDB has no reports for this game",
+ "Не удалось получить ответ ProtonDB. Проверьте интернет.": "Could not reach ProtonDB. Check the internet connection.",
+ "Это эвристика: сводка ProtonDB не сообщает, какая версия Proton помогла.": "This is a heuristic: the ProtonDB summary does not say which Proton version helped.",
+ "Это эвристика: сводка ProtonDB не сообщает, какая версия Proton помогла. По отчётам игра не работает: смена Proton может не помочь.": "This is a heuristic: the ProtonDB summary does not say which Proton version helped. Reports say the game does not work: changing Proton may not help.",
+ "Это эвристика: сводка ProtonDB не сообщает, какая версия Proton помогла. Есть версия для Linux, Proton может быть не нужен.": "This is a heuristic: the ProtonDB summary does not say which Proton version helped. A Linux version exists, so Proton may be unnecessary.",
+ "Установленный Proton не найден. Установите Proton Experimental из библиотеки Steam (Инструменты).": "No installed Proton found. Install Proton Experimental from the Steam library (Tools).",
+ "Не хватает библиотек Microsoft Visual C++": "Microsoft Visual C++ libraries are missing",
+ "Не хватает .NET": ".NET is missing",
+ "Не хватает компонентов DirectX": "DirectX components are missing",
+ "Античит не даёт запустить игру": "Anti-cheat prevents the game from starting",
+ "Ошибка Vulkan или графического драйвера": "Vulkan or graphics driver error",
+ "Нет прав на чтение или запись": "No read or write permission",
+ "Не хватает места на диске": "Not enough disk space",
+ "Повреждён префикс Proton": "The Proton prefix is damaged",
+ "Известных признаков ошибок не найдено. Это не значит, что их нет.": "No known error signs found. That does not mean there are none.",
+ "Игра с таким appid не найдена среди установленных. Если она на SD-карте, проверьте, что карта вставлена.": "No installed game has this appid. If it is on an SD card, check that the card is inserted.",
+ "Steam считает, что игра установлена не полностью или ждёт обновления.": "Steam considers the game partly installed or waiting for an update.",
+ "Игра запускается через Heroic: подробный лог смотрите в самом Heroic.": "The game starts through Heroic: see the detailed log in Heroic.",
+ "Нажмите кнопку «···», откройте «Производительность» и включите профиль для этой игры. Deck AI не меняет эти параметры:": "Press “···”, open Performance and turn on the per-game profile. Deck AI does not change these settings:",
+ "Частота экрана: 60 Гц (на OLED можно 60 Гц вместо 90 Гц).": "Refresh rate: 60 Hz (on OLED, 60 Hz instead of 90 Hz).",
+ "Ограничение TDP: начните с 8–10 Вт и поднимите, если игра не держит 30 FPS.": "TDP limit: start at 8–10 W and raise it if the game cannot hold 30 FPS.",
+ "Частота экрана: 40 Гц на LCD или 80 Гц на OLED, иначе 40 FPS идут неравномерно.": "Refresh rate: 40 Hz on LCD or 80 Hz on OLED, otherwise 40 FPS is uneven.",
+ "Ограничение TDP: начните с 11–12 Вт.": "TDP limit: start at 11–12 W.",
+ "Частота экрана: 60 Гц (на OLED для 90 FPS выберите 90 Гц и задайте --fps 90).": "Refresh rate: 60 Hz (on OLED, for 90 FPS choose 90 Hz and set --fps 90).",
+ "Ограничение TDP: выключите или поставьте максимум.": "TDP limit: turn it off or set the maximum.",
+ "Для замера «до» ничего не меняйте в меню «···».": "For the “before” measurement change nothing in the “···” menu.",
+ "Изменения подействуют при следующем запуске игры.": "Changes apply at the next game launch.",
+ "Вставьте launch_options в «Свойства» игры → «Параметры запуска».": "Paste launch_options into the game's Properties → Launch Options.",
+ "MangoHud не найден в PATH: до его установки игра с этими параметрами может не запуститься.": "MangoHud is not in PATH: until it is installed the game may fail to start with these options.",
  "Физическая клавиатура": "Physical keyboard",
  "Для USB- и Bluetooth-клавиатуры в Gaming Mode. Язык меню и диктовки на раскладку не влияет.": "For USB and Bluetooth keyboards in Gaming Mode. Interface and dictation languages do not change the keyboard layout.",
  "English / Русский · Alt+Shift": "English / Russian · Alt+Shift",
@@ -78,8 +308,6 @@ export const english:Readonly<Record<string,string>> = {
  "Средняя": "Medium",
  "Высокая": "High",
  "Повторить": "Retry",
- "Вставить": "Paste",
- "Пробел": "Space",
  "Скрыть": "Hide",
  "Скрыть окно": "Hide window",
  "Свернуть": "Minimize",
@@ -351,6 +579,15 @@ export const english:Readonly<Record<string,string>> = {
  "Добавлять только название игры": "Include only the game title",
  "Сообщать о готовности задач (уведомления Steam)": "Notify when tasks finish (Steam notifications)",
  "Отправлять голосовое сообщение через 3 с после «Стоп»": "Send voice message 3s after Stop",
+ "Разрешать всё без подтверждения": "Approve everything without asking",
+ "Агент сам выполняет команды, меняет файлы и ставит программы, в том числе на выбранном удалённом устройстве. Включайте только для задач, которым доверяете. Пароли и вопросы с ответом остаются за вами. Уже начатый ответ Claude снятие галочки не прерывает.": "The agent runs commands, changes files and installs software on its own, including on the selected remote device. Enable it only for tasks you trust. Passwords and questions that need your answer stay manual. Unticking does not interrupt a Claude reply already in progress.",
+ "Добавлять название игры": "Add the game name",
+ "Быстрые фразы": "Quick phrases",
+ "Готово": "Done",
+ "Ещё": "More",
+ "Запись отменена": "Recording cancelled",
+ "⚡ Авто": "⚡ Auto",
+ "Вкл.": "On",
  "Только чтение (без отправки, подтверждений и правок)": "Read only (no sending, approvals or edits)",
  "Быстрые фразы ⚡ (строка: название | текст)": "Quick phrases ⚡ (one per line: label | text)",
  "Модели распознавания выгружены из памяти": "Speech models unloaded from memory",
@@ -602,70 +839,240 @@ export const english:Readonly<Record<string,string>> = {
  "Версия {0}. Нажмите, чтобы открыть обновление.": "Version {0}. Open to update.",
  "Deck AI обновлён": "Deck AI updated",
  "Обновление Deck AI не завершено": "Deck AI update did not finish",
- "Откройте настройки обновлений, чтобы посмотреть подробности.": "Open update settings for details."
+ "Откройте настройки обновлений, чтобы посмотреть подробности.": "Open update settings for details.",
+ "Поставить игру": "Install a game",
+ "Помоги поставить игру на мой Steam Deck. Спроси, откуда она (Steam, другой магазин или свой файл), проверь свободное место и совместимость, объясни шаги и ничего не устанавливай без моего согласия. Игра:": "Help me install a game on my Steam Deck. Ask where it comes from (Steam, another store or my own file), check free space and compatibility, explain the steps and do not install anything without my consent. Game:",
+ "Починить запуск": "Fix a launch",
+ "Игра не запускается или вылетает. Найди причину по логам и версии Proton, предлагай исправления по одному, начиная с самого безопасного, и спрашивай меня перед изменениями. Игра:": "A game does not start or crashes. Find the cause in the logs and the Proton version, suggest fixes one at a time, safest first, and ask me before changing anything. Game:",
+ "Экономить батарею": "Save battery",
+ "Помоги экономить батарею. Спроси, сколько я хочу играть, и по шагам предложи настройки Steam Deck и игры: лимит кадров, частоту экрана, TDP, яркость и графику. Скажи, чем я жертвую. Игра:": "Help me save battery. Ask how long I want to play, then suggest Steam Deck and game settings step by step: frame limit, refresh rate, TDP, brightness and graphics. Tell me what I give up. Game:",
+ "Настроить управление": "Set up controls",
+ "Помоги настроить управление. Спроси, что мне неудобно, и по шагам предложи раскладку Steam Input: кнопки, стики, гироскоп и трекпады, и как её включить. Игра:": "Help me set up the controls. Ask what feels uncomfortable, then suggest a Steam Input layout step by step: buttons, sticks, gyro and trackpads, and how to enable it. Game:",
+ "Телевизор": "TV",
+ "Обычный": "Standard",
+ "▶ Выполнить": "▶ Run",
+ "? Что это": "? What is this",
+ "Микрофон": "Microphone",
+ "Пробный вопрос": "Test question",
+ "Первый запуск · шаг {0} из 3": "First run · step {0} of 3",
+ "Вход выполнен: ": "Signed in: ",
+ "Войдите в ChatGPT, чтобы Codex мог отвечать.": "Sign in to ChatGPT so Codex can answer.",
+ "Сервис ИИ подключён.": "The AI service is connected.",
+ "Подключите сервис ИИ в настройках.": "Connect an AI service in Settings.",
+ "Открыть настройки": "Open settings",
+ "Нажмите кнопку и скажите что-нибудь. Пробная запись не отправляется.": "Press the button and say something. The test recording is not sent.",
+ "Проверить микрофон": "Test microphone",
+ "Услышано: ": "Heard: ",
+ "Отправим короткий вопрос и проверим, что ответ приходит.": "We will send a short question to check that an answer arrives.",
+ "Отправить пробный вопрос": "Send test question",
+ "Дальше": "Next",
+ "Пропустить": "Skip",
+ "Избранное заполнено: не больше восьми фраз. Уберите лишнюю в настройках.": "Favourites are full: eight phrases at most. Remove one in Settings.",
+ "Фраза слишком длинная для избранного (больше 2000 знаков).": "The phrase is too long for favourites (over 2000 characters).",
+ "Эта фраза уже в избранном.": "This phrase is already a favourite.",
+ "Сначала введите или продиктуйте фразу.": "Type or dictate a phrase first.",
+ "Фраза сохранена в быстрых фразах ⚡": "Saved to quick phrases ⚡",
+ "Запрос в поле сообщения — проверьте и отправьте": "The request is in the message field. Review and send it",
+ "Попросить агента выполнить команду?": "Ask the agent to run this command?",
+ "Включено «Разрешать всё без подтверждения»: агент выполнит команду без дополнительного вопроса.": "“Allow everything without confirmation” is on: the agent will run the command without asking again.",
+ "Агент получит эту команду. Если нужно разрешение, появится обычный запрос подтверждения.": "The agent will receive this command. If permission is needed, the usual approval request appears.",
+ "Выполни эту команду и покажи результат. Не меняй её; если она опасна, сначала объясни риск.": "Run this command and show the result. Do not change it; if it is dangerous, explain the risk first.",
+ "Микрофон проверен": "Microphone checked",
+ "Привет! Коротко ответь: чем ты можешь помочь на Steam Deck?": "Hi! Answer briefly: how can you help on a Steam Deck?",
+ "Вкладка ←": "Tab ←",
+ "Вкладка →": "Tab →",
+ "☆ В избранное": "☆ Favourite",
+ "Сценарии": "Scenarios",
+ "Точный режим распознаёт речь внимательнее, но ответ после «Стоп» появляется позже. Без него текст готов быстрее.": "Accurate mode recognises speech more carefully, but text arrives later after Stop. Without it the text is ready sooner.",
+ "Глубина — сколько модель думает перед ответом: больше точности, но дольше. Приоритетная скорость отвечает быстрее и быстрее расходует лимит.": "Effort is how long the model thinks before answering: more accurate but slower. Priority speed answers faster and uses up your limit faster.",
+ "Режим экрана": "Screen mode",
+ "Телевизор: крупный текст и кнопки, чтобы читать с дивана. Размер можно уточнить масштабом в разделе «Интерфейс и голос».": "TV: large text and buttons you can read from the couch. Fine-tune the size with the scale under Interface and voice.",
+ "Контрастность": "Contrast",
+ "Высокая: чёрный фон, белый текст и жёлтый фокус вместо цветовой темы.": "High: black background, white text and yellow focus instead of the colour theme.",
+ "Кнопки в чате: X — голос, Y — отправить. На весь экран: L1 и R1 — вкладки.": "Chat buttons: X for voice, Y to send. Full screen: L1 and R1 switch tabs.",
+ "Язык распознавания — на каком языке вы говорите. Экономный вариант быстрее и легче, но чаще ошибается.": "Recognition language is the language you speak. The light option is faster and smaller but makes more mistakes.",
+ "Название игры помогает ИИ понять, о чём речь. Отправка после «Стоп» даёт 3 секунды, чтобы отменить.": "The game name helps the AI understand the context. Sending after Stop gives you 3 seconds to cancel.",
+ "Кнопки, которые сразу отправляют готовую фразу. Кнопка ☆ в чате добавляет сюда текст из поля сообщения.": "Buttons that send a ready phrase immediately. The ☆ button in chat adds the message field text here.",
+ "Выгружает модели распознавания речи, чтобы освободить память для игры. При следующей диктовке они загрузятся снова.": "Unloads the speech models to free memory for your game. They load again the next time you dictate.",
+ "Подтверждать всё?": "Approve everything?",
+ "Скрыть клавиатуру": "Hide keyboard",
+ "Клавиатура Steam теряет нажатия. Подробности: Инструменты → Самопроверка.": "The Steam keyboard is losing taps. See Tools → Self-check.",
+ "Клавиатура Steam теряет нажатия": "The Steam keyboard is losing taps",
+ "Клавиатура Steam: сбоев не замечено": "Steam keyboard: no faults seen",
+ "Нажатий: {0}, не засчитано: {1}": "Taps: {0}, not registered: {1}",
+ "Что помогает: перезагрузить Steam Deck, обновить SteamOS, диктовать голосом или подключить физическую клавиатуру.": "What helps: restart the Steam Deck, update SteamOS, dictate, or connect a physical keyboard.",
+ "Считать заново": "Reset the count",
+ "Нет ответа от Deck AI. Повторите действие.": "No answer from Deck AI. Try the action again.",
+ "Раскладка": "Layout",
+ "✎ Изменить": "✎ Edit",
+ "«Подтверждать всё» включено по умолчанию: агент без вопросов может удалять игры, файлы и сохранения и форматировать накопители. Вернуть удалённое нельзя.": "“Approve everything” is on by default: the agent can delete games, files and saves and format drives without asking. What is deleted cannot be recovered.",
+ "Спрашивать перед удалением": "Ask before deleting",
+ "Это касается и наблюдаемых компьютеров.": "This also applies to watched computers.",
+ "Агент без вопросов сможет удалять файлы и форматировать накопители. Сохранения игр и другие данные можно потерять навсегда, вернуть их будет нельзя.": "The agent will be able to delete files and format drives without asking. Game saves and other data can be lost for good, with no way to get them back.",
+ "Включить": "Turn on",
+ "Подтверждать всё, включая удаление и форматирование": "Approve everything, including deleting and formatting",
+ "Срок действия": "Time limit",
+ "{0} мин": "{0} min",
+ "Без срока": "No limit",
+ "Агент сам выполняет команды, меняет файлы и ставит программы, в том числе на выбранном удалённом устройстве. Пароли и вопросы с ответом остаются за вами. Уже начатый ответ Claude снятие галочки не прерывает.": "The agent runs commands, changes files and installs programs by itself, including on the selected remote device. Passwords and questions that need an answer stay with you. Unticking does not interrupt a Claude answer already in progress.",
+ "Что это": "What is this",
+ "Левой": "Left",
+ "Правой": "Right",
+ "⚡ Всё": "⚡ All",
+ "Режим только чтения": "Read-only mode",
+ "Без подтверждений": "Auto-approve",
+ "Скопировано": "Copied",
+ "Вход в сервисы ИИ": "AI service sign-in",
+ "Выбрать сервис и войти": "Choose a service and sign in",
+ "Управление": "Controls",
+ "Одной рукой": "One hand",
+ "L1/R1 переключают чат и историю в панели": "L1/R1 switch chat and history in the panel",
+ "X: держите и говорите, отпустите — запись закончится. Короткое нажатие — начать, ещё одно — остановить. Y — отправить. Одной рукой: задние кнопки с этой стороны: верхняя — голос, нижняя — отправить; кнопки на экране и вкладки смещаются к большому пальцу.": "X: hold and speak, release to finish. A short press starts, another stops. Y sends. One hand: rear buttons on that side — upper is voice, lower is send; on-screen buttons and tabs move towards your thumb.",
+ "Войти в Claude": "Sign in to Claude",
+ "Другие языки загружаются в настольном Deck AI → Настройки → Языки.": "Download more languages in desktop Deck AI → Settings → Languages.",
+ "Лицензии": "Licences",
+ "В составе Deck AI": "Shipped with Deck AI",
+ "Внутри пакета Codex": "Inside the Codex package",
+ "собственные уведомления": "own notices",
+ "Скачивается на устройство": "Downloaded to the device",
+ "Vosk и модели": "Vosk and models",
+ "faster-whisper и модели": "faster-whisper and models",
+ "Голоса Piper": "Piper voices",
+ "у каждого голоса свои условия": "each voice has its own terms",
+ "Deck AI распространяется по лицензии Apache-2.0. Ниже — сторонние компоненты.": "Deck AI is licensed under Apache-2.0. Third-party components are listed below.",
+ "Claude Code вы ставите по условиям Anthropic. Названия и логотипы принадлежат их владельцам. Полный список: docs/LICENSES-THIRD-PARTY.md.": "You install Claude Code under Anthropic's terms. Product names and logos belong to their owners. Full list: docs/LICENSES-THIRD-PARTY.md.",
+ "Шаг {0} из 3": "Step {0} of 3",
+ "Проверка микрофона": "Microphone check",
+ "Необязательно. Запись никуда не отправляется.": "Optional. The recording is not sent anywhere.",
+ "Перейти в чат": "Go to chat",
+ "Выберите сервис ИИ": "Choose an AI service",
+ "Проверяю вход…": "Checking sign-in…",
+ "Открываю…": "Opening…",
+ "Войти": "Sign in",
+ "Оплата через API": "Pay through the API",
+ "Отметьте, если платите за Claude по API (Anthropic Console), а не по подписке.": "Tick this if you pay for Claude through the API (Anthropic Console), not a subscription.",
+ "Введите этот код на странице входа:": "Enter this code on the sign-in page:",
+ "Открыть страницу входа": "Open the sign-in page",
+ "Код со страницы входа": "Code from the sign-in page",
+ "Отправить код": "Send code",
+ "Выберите сервис": "Choose a service",
+ "Свой адрес": "Own address",
+ "Где взять ключ": "Where to get a key",
+ "Проверить снова": "Check again",
+ "Заменить ключ": "Replace the key",
+ "Другой аккаунт": "Another account",
+ "Нужен аккаунт ChatGPT": "Needs a ChatGPT account",
+ "Нужен аккаунт Claude": "Needs a Claude account",
+ "Вход через браузер, есть бесплатные модели": "Browser sign-in, free models available",
+ "По ключу API": "With an API key",
+ "Другой облачный ИИ": "Another cloud AI",
+ "OpenAI, Gemini, Groq и другие — по ключу API": "OpenAI, Gemini, Groq and others, with an API key",
+ "Игры": "Games",
+ "Игры itch.io": "itch.io games",
+ "Если что-то сломалось": "If something broke",
+ "Раскладки управления сообщества": "Community controller layouts",
+ "Перенести игры между накопителями": "Move games between drives",
+ "Установленных игр itch.io не найдено.": "No installed itch.io games found.",
+ "уже в Steam": "already in Steam",
+ "такое название уже есть в Steam": "this name already exists in Steam",
+ "папка игры недоступна": "game folder unavailable",
+ "Вход выполнен, можно пользоваться.": "Signed in and ready.",
+ "Программа ещё не установлена. Нажмите одну кнопку — всё сделается само.": "Not installed yet. One press does the rest.",
+ "Нужно войти в аккаунт.": "You need to sign in.",
+ "Устанавливаю. Это может занять несколько минут.": "Installing. This can take a few minutes.",
+ "Открываю вход…": "Opening sign-in…",
+ "Войдите на открывшейся странице.": "Sign in on the page that opened.",
+ "Войдите на открывшейся странице. Если она покажет код, вставьте его сюда.": "Sign in on the page that opened. If it shows a code, paste it here.",
+ "Нужен API-ключ этого сервиса.": "This service needs an API key.",
+ "Можно добавить любой облачный ИИ по его API-ключу.": "Add any cloud AI with its API key.",
+ "Хранилище паролей заблокировано или недоступно.": "The password store is locked or unavailable.",
+ "Не удалось проверить вход.": "Could not check sign-in.",
+ "Не удалось установить Claude Code. Проверьте интернет и свободное место.": "Could not install Claude Code. Check the internet connection and free space.",
+ "Не удалось установить Codex. Проверьте интернет и свободное место.": "Could not install Codex. Check the internet connection and free space.",
+ "Вход в Claude не завершён. Попробуйте ещё раз.": "Claude sign-in did not finish. Try again.",
+ "Не удалось начать вход в ChatGPT. Попробуйте ещё раз.": "Could not start ChatGPT sign-in. Try again.",
+ "OpenRouter не выдал ключ. Попробуйте ещё раз.": "OpenRouter did not issue a key. Try again.",
+ "Не удалось сохранить ключ. Разблокируйте KWallet и войдите ещё раз.": "Could not save the key. Unlock KWallet and sign in again.",
+ "Время входа истекло. Нажмите кнопку ещё раз.": "Sign-in timed out. Press the button again."
 };
 
 
-export type UILanguage="ru"|"en";
+export const uiLanguages=[["en","English"],["ru","Русский"],["uk","Українська"],["de","Deutsch"],["es","Español"],["fr","Français"],["pt","Português (Brasil)"],["zh","简体中文"]] as const;
+export type UILanguage=typeof uiLanguages[number][0];
+const isUILanguage=(value:unknown):value is UILanguage=>uiLanguages.some(([code])=>code===value);
+// Locale files are keyed by the Russian source. The release build stores only
+// the values, in the order of `english`, so the source text is not repeated.
+type Locale=Readonly<Record<string,string>>|readonly string[];
+const keys=Object.keys(english);
+const table=(locale:Locale):Readonly<Record<string,string>>=>Array.isArray(locale)?Object.fromEntries(keys.map((key,index)=>[key,locale[index]])):locale as Record<string,string>;
+const dictionaries:Readonly<Record<Exclude<UILanguage,"ru">,Readonly<Record<string,string>>>>={en:english,uk:table(uk),de:table(de),es:table(es),fr:table(fr),pt:table(pt),zh:table(zh)};
+// Anything a dictionary does not have is shown in English.
+const lookup=(source:string):string|undefined=>language==="ru"?undefined:dictionaries[language][source]??english[source];
 export const languageKey="deck-ai-language";
 const listeners=new Set<(language:UILanguage)=>void>();
 // English on a fresh installation. The explicit preference is shared by
 // the compact panel, full-screen workspace and background notifications.
 let language:UILanguage="en";
-try{if(localStorage.getItem(languageKey)==="ru")language="ru";}catch{}
+try{const saved=localStorage.getItem(languageKey);if(isUILanguage(saved))language=saved;}catch{}
 export function getUILanguage(){return language;}
 export function subscribeUILanguage(listener:(language:UILanguage)=>void){
  listeners.add(listener);return()=>{listeners.delete(listener);};
 }
 export function setUILanguage(next:UILanguage){
- if(next!=="ru"&&next!=="en")return;
+ if(!isUILanguage(next))return;
  language=next;
  try{localStorage.setItem(languageKey,next);}catch{}
  listeners.forEach(listener=>listener(next));
 }
 export function t(source:string,...values:unknown[]):string{
  const trimmed=source.trim();
- const translated=language==="en"?(english[source]??(english[trimmed]?source.replace(trimmed,english[trimmed]):source)):source;
+ let translated=lookup(source);
+ if(translated===undefined){const inner=lookup(trimmed);translated=inner===undefined?source:source.replace(trimmed,inner);}
  return translated.replace(/\{(\d+)\}/g,(token,index:string)=>Number(index)<values.length?String(values[Number(index)]):token);
 }
-const systemPatterns=Object.entries(english).filter(([source])=>/\{\d+\}/.test(source)).sort((a,b)=>b[0].length-a[0].length).map(([source,target])=>{
+const systemPatterns=keys.filter(source=>/\{\d+\}/.test(source)).sort((a,b)=>b.length-a.length).map(source=>{
  const fields:string[]=[];
  const pattern=source.split(/(\{\d+\})/).map(part=>{
   const field=/^\{(\d+)\}$/.exec(part);
   if(field){fields.push(field[1]);return "(.*?)";}
   return part.replace(/[.*+?^${}()|[\]\\]/g,"\\$&");
  }).join("");
- return {pattern:new RegExp("^"+pattern+"$","s"),fields,target};
+ return {pattern:new RegExp("^"+pattern+"$","s"),fields,source};
 });
-const systemPrefixes=Object.keys(english).filter(source=>source.endsWith(": ")||source.startsWith("Не удалось обновить диалог.")).sort((a,b)=>b.length-a.length);
+const systemPrefixes=keys.filter(source=>source.endsWith(": ")||source.startsWith("Не удалось обновить диалог.")).sort((a,b)=>b.length-a.length);
 // Only system labels/errors pass through this boundary. Chat messages, paths,
 // custom names and file contents must be rendered without translation.
 export function systemText(source:string):string{
- if(language!=="en"||!source)return source;
- if(english[source])return english[source];
+ if(language==="ru"||!source)return source;
+ const exact=lookup(source);
+ if(exact!==undefined)return exact;
  for(const prefix of ["Error: ","RuntimeError: ","ValueError: "]){
   if(source.startsWith(prefix))return prefix+systemText(source.slice(prefix.length));
  }
- for(const {pattern,fields,target} of systemPatterns){
+ for(const {pattern,fields,source:key} of systemPatterns){
   const match=pattern.exec(source);
   if(match){
    const values=new Map(fields.map((field,index)=>[field,match[index+1]]));
-   return target.replace(/\{(\d+)\}/g,(token,index:string)=>values.get(index)??token);
+   return lookup(key)!.replace(/\{(\d+)\}/g,(token,index:string)=>values.get(index)??token);
   }
  }
  for(const prefix of systemPrefixes){
-  if(source.startsWith(prefix))return english[prefix]+source.slice(prefix.length);
+  if(source.startsWith(prefix))return lookup(prefix)+source.slice(prefix.length);
  }
  return source;
 }
 
 type LanguageNames={of:(code:string)=>string|undefined};
-let languageNames:LanguageNames|undefined;
+const languageNames=new Map<UILanguage,LanguageNames>();
 export function speechLanguageName(code:string,fallback:string):string{
- if(language!=="en")return fallback;
+ if(language==="ru")return fallback;
  try{
-  const Names=(Intl as unknown as {DisplayNames:new(locales:string[],options:{type:"language"})=>LanguageNames}).DisplayNames;
-  languageNames??=new Names(["en"],{type:"language"});
-  return languageNames.of(code)||fallback;
+  let names=languageNames.get(language);
+  if(!names){
+   const Names=(Intl as unknown as {DisplayNames:new(locales:string[],options:{type:"language"})=>LanguageNames}).DisplayNames;
+   names=new Names([language==="zh"?"zh-Hans":language==="pt"?"pt-BR":language],{type:"language"});
+   languageNames.set(language,names);
+  }
+  return names.of(code)||fallback;
  }catch{return fallback;}
 }

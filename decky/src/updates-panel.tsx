@@ -1,5 +1,5 @@
 import {useEffect,useState} from 'react';
-import {DialogButton,Dropdown} from '@decky/ui';
+import {ConfirmModal,DialogButton,Dropdown,showModal} from '@decky/ui';
 import {t} from './i18n';
 import {updateStore,updateActive,type UpdateClient} from './updates';
 export function UpdatesPanel({client,busy=false}:{client:UpdateClient;busy?:boolean}){
@@ -20,14 +20,15 @@ export function UpdatesPanel({client,busy=false}:{client:UpdateClient;busy?:bool
   </>}
   <div className="dai-toolbar">
    <DialogButton className="dai-button" disabled={busy||active||state.requesting||!candidate||!!blocked||!!data?.requiresInstaller} onClick={()=>candidate&&invoke(()=>client.begin(candidate.version,!updateStore.blocked()))}>{t('Обновить одной кнопкой')}</DialogButton>
-   <DialogButton className="dai-button" disabled={busy||active||state.requesting||data?.checking} onClick={()=>invoke(client.check)}>{data?.checking?t('Проверяю…'):t('Проверить сейчас')}</DialogButton>
+   <DialogButton className="dai-button" disabled={busy||active||state.requesting||data?.checking} onClick={()=>{invoke(client.check);for(const delay of [2000,5000,9000,15000])setTimeout(()=>{void client.status().then(state=>updateStore.set(state)).catch(()=>{});},delay);}}>{data?.checking?t('Проверяю…'):t('Проверить сейчас')}</DialogButton>
   </div>
+  {data?.previous&&!active&&<DialogButton className="dai-button" disabled={busy||state.requesting||!!blocked} onClick={()=>{const version=data.previous!.version;showModal(<ConfirmModal strTitle={t('Вернуть версию {0}?',version)} strDescription={t('Текущая версия {0} будет заменена предыдущей. Чаты, настройки и модели сохраняются.',data.previous!.from)} strOKButtonText={t('Вернуть')} strCancelButtonText={t('Отмена')} onOK={()=>invoke(()=>client.rollback(version,!updateStore.blocked()))}/>);}}>{t('Вернуть версию {0}',data.previous.version)}</DialogButton>}
   {data&&<>
    <DialogButton className="dai-button" disabled={active||state.requesting} onClick={()=>invoke(()=>client.configure(!data.preferences.automatic,data.preferences.channel))}>{data.preferences.automatic?'☑ ':'☐ '}{t('Автоматически проверять раз в неделю')}</DialogButton>
    <div className="dai-field"><Dropdown menuLabel={t('Канал обновлений')} selectedOption={data.preferences.channel} disabled={active||state.requesting} rgOptions={[
-    {data:'automatic',label:t('Автоматически по установленной версии')},{data:'stable',label:t('Стабильные выпуски')},{data:'preview',label:t('Стабильные и предварительные выпуски')}
+    {data:'automatic',label:t('Автоматически по установленной версии')},{data:'stable',label:t('Стабильные выпуски')},{data:'preview',label:'Beta'}
    ]} onChange={item=>invoke(()=>client.configure(data.preferences.automatic,String(item.data)))}/></div>
-   <p className="dai-muted">{t('При автоматическом канале предварительная версия получает новые preview-выпуски, стабильная — только стабильные.')}</p>
+   <p className="dai-muted">{t('Beta — стабильные и предварительные выпуски. При автоматическом канале предварительная версия получает Beta, стабильная — только стабильные.')}</p>
   </>}
   {(state.error||data?.checkError||data?.job?.error)&&<details><summary>{t('Подробности проверки или ошибки')}</summary><pre className="dai-snippet">{state.error||data?.job?.error||data?.checkError}</pre></details>}
   {candidate&&<details><summary>{t('Что изменилось в версии {0}',candidate.version)}</summary><p className="dai-muted" style={{whiteSpace:'pre-wrap'}}>{candidate.notes}</p><a href={candidate.url} target="_blank" rel="noreferrer">{t('Открыть релиз на GitHub')}</a></details>}

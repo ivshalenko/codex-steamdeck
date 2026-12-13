@@ -283,6 +283,10 @@ class Backend:
                 self.disconnected()
 
     def request(self, method, params, timeout=25):
+        # Only agents on this Deck get the Deck installation rules.
+        if method in ('thread/start','thread/resume') and not self.remote_host:
+            from providers import agent_rules
+            params={**params,'developerInstructions':agent_rules()}
         if not self.connected:
             raise RpcError('Нет соединения с Codex.')
         with self.lock:

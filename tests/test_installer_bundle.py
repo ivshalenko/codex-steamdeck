@@ -23,7 +23,7 @@ class InstallerBundleTests(unittest.TestCase):
   return target/'Deck AI Setup/Install Deck AI.desktop'
  def test_zip_has_executable_launcher_and_the_exact_app_archive(self):
   with zipfile.ZipFile(self.bundle) as archive:
-   self.assertEqual(len(archive.namelist()),5);info=archive.getinfo('Deck AI Setup/Install Deck AI.desktop');self.assertEqual((info.external_attr>>16)&0o777,0o755);self.assertEqual(info.create_system,3)
+   self.assertEqual(len(archive.namelist()),6);info=archive.getinfo('Deck AI Setup/Install Deck AI.desktop');self.assertEqual((info.external_attr>>16)&0o777,0o755);self.assertEqual(info.create_system,3)
    self.assertEqual(archive.read('Deck AI Setup/'+self.package.name),self.package.read_bytes())
   scope,launcher=self.scope();self.assertIn(' %k\n',launcher);self.assertEqual(scope['BUNDLED_ARCHIVE_SHA256'],hashlib.sha256(self.package.read_bytes()).hexdigest())
  def test_real_embedded_prepare_uses_bundle_without_network(self):
@@ -56,7 +56,7 @@ class InstallerBundleTests(unittest.TestCase):
   bundle=builder.installer_bundle(self.root,self.version,self.package,[payload])
   with zipfile.ZipFile(bundle) as archive:
    self.assertEqual(archive.read('Deck AI Setup/codex/'+payload.name),payload.read_bytes())
-   self.assertIn('Deck AI Setup/codex/codex-LICENSE.md',archive.namelist());self.assertIn('Deck AI Setup/codex/codex-NOTICE.md',archive.namelist())
+   self.assertIn('Deck AI Setup/codex/codex-LICENSE.md',archive.namelist());self.assertIn('Deck AI Setup/codex/codex-NOTICE.md',archive.namelist());self.assertIn('Deck AI Setup/codex/ripgrep-LICENSE-MIT.md',archive.namelist())
  def test_actual_bundled_entry_passes_local_codex_folder_into_setup(self):
   launcher=self.extracted();scope,text=self.scope();code=base64.b64decode(text.split("base64.b64decode('",1)[1].split("')",1)[0]).decode()
   calls=[]

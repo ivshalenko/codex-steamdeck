@@ -280,8 +280,12 @@ class DeckyBridgeTests(unittest.TestCase):
         bridge.bridge=client;bridge.account_login_id=''
         with patch.object(bridge.subprocess,'Popen'):
             result=bridge.start_account_login()
-        client.request.assert_called_once_with('account/login/start',{'type':'chatgptDeviceCode'},timeout=20)
+        client.request.assert_called_once_with('account/login/start',{'type':'chatgpt'},timeout=20)
         self.assertEqual(result['userCode'],'ABCD-1234')
+        # A browser elsewhere cannot reach a remote server's callback, so it gets a code.
+        bridge.account_login_id=''
+        with patch.object(bridge.subprocess,'Popen'),patch.object(bridge,'remote_host','desk'):bridge.start_account_login()
+        self.assertEqual(client.request.call_args.args[1],{'type':'chatgptDeviceCode'})
         bridge.account_login_id=''
 
     def test_remote_first_send_skips_resume_of_unpersisted_chat(self):

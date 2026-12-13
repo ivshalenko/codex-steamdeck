@@ -8,9 +8,9 @@ ROOT_FILES=('app.py', 'install.sh', 'chat_media.py', 'backend.py', 'providers.py
 PLUGIN_FILES=('THIRD_PARTY_NOTICES.txt','main.py','bridge.py','runtime_paths.py','plugin.json','package.json','deck-ai.png')
 PLUGIN_FILES+=('library_art.py','launch_repair.py','repair_remote.py','repair-web/index.html','repair-web/app.js','repair-web/style.css')
 PLUGIN_FILES+=tuple('artwork/'+name for name in ('capsule.png','header.png','hero.png','logo.png','icon.png','manifest.json'))
-ROOT_FILES+=('docs/brand/installer.svg','updates.py','update_ui.py','keyboard_layout.py')
+ROOT_FILES+=('docs/brand/installer.svg','updates.py','update_ui.py','keyboard_layout.py','steam_tools.py','safety.py','toolbox.py','games.py','maintenance.py','performance.py','voice_extras.py','phone_remote.py','device_memory.py','usage_meter.py','speak.py','claude_hook.py','signin.py')
 SCRIPTS=('backup-state.py', 'deck-remote.py', 'download-models.sh', 'deck-ai-steam', 'check-environment.py', 'manage-install.py', 'configure-steam-input.py', 'package-plugin.py', 'install-plugin.py', 'install-decky.sh', 'setup.py', 'setup_support.py', 'setup-system.py', 'setup-voice.py', 'install-loader.py', 'connect-deck.py', 'install-codex.py')
-SCRIPTS+=('vendor/codex-install-0.166.0.sh','vendor/codex-LICENSE.md','vendor/codex-NOTICE.md')
+SCRIPTS+=('vendor/codex-install-0.166.0.sh','vendor/codex-LICENSE.md','vendor/codex-NOTICE.md','vendor/ripgrep-LICENSE-MIT.md')
 
 
 def source_files(source):

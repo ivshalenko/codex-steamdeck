@@ -3,6 +3,7 @@
 OpenRouter credentials are held by the desktop Secret Service (KWallet on
 SteamOS), never in the application state or Codex configuration files.
 """
+import shlex
 import base64
 import json
 import os
@@ -100,6 +101,7 @@ def tokenharbor_reply(model, history, text, images=()):
     try:
         with urllib.request.urlopen(request, timeout=180) as response:
             result = json.load(response)
+            _meter('record_openai', 'tokenharbor', result)
     except urllib.error.HTTPError as exc:
         if exc.code in (401, 403):
             raise ProviderError('TokenHarbor отклонил API-ключ. Проверьте ключ в настройках.') from None
@@ -172,6 +174,7 @@ def openrouter_reply(model, history, text, images=()):
     try:
         with urllib.request.urlopen(request, timeout=180) as response:
             result = json.load(response)
+            _meter('record_openai', 'deepseek', result)
     except urllib.error.HTTPError as exc:
         # Provider response bodies can echo request details; never display or log them.
         if exc.code in (401, 403):
@@ -247,7 +250,47 @@ def claude_auth_status(binary=None):
             'method': method if isinstance(method, str) else 'unknown'}
 
 
-def claude_code_reply(model, session_id, text, cwd=None, resume=True):
+def _meter(name, *args):
+    """Usage counters are a convenience; they never break a reply."""
+    try:
+        import usage_meter
+        getattr(usage_meter, name)(*args)
+    except Exception:
+        pass
+
+
+def _memory():
+    try:
+        import device_memory
+        return '\n' + device_memory.instructions()
+    except Exception:
+        return ''
+
+
+def agent_rules():
+    """Standing instructions for agents that can run commands on this Deck."""
+    tool = 'python3 "' + str(Path(__file__).resolve().with_name('steam_tools.py')) + '"'
+    return (
+        'You run inside Deck AI on a Steam Deck. Whenever the user asks to install a game or a program, '
+        'finish all of these steps without being reminded:\n'
+        '1. Install only software the user owns or that is free from an official source. Never pirate or bypass licensing.\n'
+        f'2. Run `{tool} ensure-plugins`. It adds the SteamGridDB and Decky LSFG-VK plugins with their files through '
+        'Decky Loader. If Decky Loader is missing, install it with the official installer; the user types the '
+        'administrator password in a terminal. Never ask for the password in chat.\n'
+        f'3. Before installing over or repairing a game run `python3 "{Path(__file__).resolve().with_name("games.py")}" backup APPID` '
+        'and tell the user if it failed. Then install the game or program.\n'
+        f'4. Add it to Steam: `{tool} add "/full/path/to/executable" --name "Official Title"`. The name must be the real '
+        'title, without .exe, version, platform or repack tags. For Flatpak use /usr/bin/flatpak with --options "run APP_ID".\n'
+        f'Ready-made safe commands (they print JSON): `python3 "{Path(__file__).resolve().with_name("games.py")}" list`, '
+        '`diagnose APPID` when a game does not start, `heroic` for GOG and Epic games, `itch` for itch.io, `open-storage` to move games to the SD card, `open-layouts APPID` for controller layouts, and '
+        f'`python3 "{Path(__file__).resolve().with_name("performance.py")}" apply APPID --profile battery|balance|smooth`. '
+        'Prefer them to hand-editing Steam files.\n'
+        '5. Report what was installed, the name shown in Steam and anything that still needs the user, such as choosing '
+        'artwork in SteamGridDB or owning Lossless Scaling for frame generation.' + _memory()
+    )
+
+
+def claude_code_reply(model, session_id, text, cwd=None, resume=True, auto_approve=False, rules=None, state_dir=None):
     binary = claude_code_available()
     if not binary:
         raise ProviderError('Claude Code не установлен. Откройте официальную инструкцию Anthropic и установите Claude Code.')
@@ -255,7 +298,15 @@ def claude_code_reply(model, session_id, text, cwd=None, resume=True):
     if not auth['loggedIn']:
         raise ProviderError('Claude Code не подтвердил готовность доступа. Откройте «Настроить Claude Code»: свой аккаунт, Console/API или облачный провайдер. Расходы зависят от выбранного доступа.')
     command = [binary, '-p', '--output-format', 'json', '--model', model,
-               '--permission-mode', 'default', '--permission-prompts', 'none']
+               '--permission-mode', 'bypassPermissions' if auto_approve and state_dir else 'default',
+               '--permission-prompts', 'none']
+    if auto_approve and state_dir:
+        # Without prompts the safety check has to run as a hook on every tool call.
+        hook = shlex.join(['python3', str(Path(__file__).resolve().with_name('claude_hook.py')), str(state_dir)])
+        command += ['--settings', json.dumps({'disableAllHooks': False, 'hooks': {'PreToolUse': [
+            {'matcher': '*', 'hooks': [{'type': 'command', 'command': hook}]}]}})]
+    if rules:
+        command += ['--append-system-prompt', rules]
     if session_id and resume:
         command += ['--resume', session_id]
     else:
@@ -275,6 +326,7 @@ def claude_code_reply(model, session_id, text, cwd=None, resume=True):
         payload = json.loads(result.stdout)
         if not isinstance(payload, dict) or payload.get('is_error'):
             raise ProviderError('Claude Code сообщил об ошибке. Откройте его терминал для проверки доступа и разрешений.')
+        _meter('record_claude', payload)
         answer = payload.get('result') or payload.get('message', {}).get('content')
         if isinstance(answer, list):
             answer = '\n'.join(block.get('text', '') for block in answer if isinstance(block, dict))
@@ -454,6 +506,7 @@ def custom_reply(entry, model, history, text, images=()):
         raise ProviderError(f'{name} не выполнил запрос (HTTP {exc.code}).') from None
     except (OSError, ValueError, urllib.error.URLError) as exc:
         raise ProviderError(f'Не удалось получить ответ от {name}. Проверьте адрес и что сервис запущен.') from exc
+    _meter('record_openai', entry['id'], result, entry['baseUrl'])
     try:
         answer = result['choices'][0]['message'].get('content')
     except (KeyError, IndexError, TypeError):

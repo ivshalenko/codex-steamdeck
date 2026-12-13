@@ -13,6 +13,15 @@ export function createDraftStore(storage:DraftStorage){
   subscribe(listener:(thread:string,text:string)=>void){listeners.add(listener);return ()=>{listeners.delete(listener);};}
  };
 }
+// A reload of the plugin kills its backend, and a request made just before
+// never settles. Nothing may wait for it forever.
+export const stalledAfter=15000;
+export function withTimeout<T>(work:Promise<T>,ms:number,message:string):Promise<T>{
+ return new Promise((resolve,reject)=>{
+  const timer=setTimeout(()=>reject(new Error(message)),ms);
+  work.then(value=>{clearTimeout(timer);resolve(value);},error=>{clearTimeout(timer);reject(error);});
+ });
+}
 // Both mounted views share this gate: a poll from either must not win over a
 // newer navigation/action in the other, including a poll started mid-action.
 export function createViewGate(){
@@ -30,14 +39,14 @@ export function createViewGate(){
 // The quick panel and the full-screen page can be mounted together. Share
 // their periodic reads without reusing a response across navigation.
 export function createSnapshotReader<T>(request:()=>Promise<T>,now=()=>performance.now()){
- let cached:{revision:number;received:number|null;value:Promise<T>}|null=null;
+ let cached:{revision:number;started:number;received:number|null;value:Promise<T>}|null=null;
  return (revision:number,maxAge:number)=>{
-  if(cached?.revision===revision&&(cached.received===null||now()-cached.received<maxAge)){
+  if(cached?.revision===revision&&(cached.received===null?now()-cached.started<stalledAfter:now()-cached.received<maxAge)){
    return cached.value;
   }
   // Decky serializes every argument to Python. Do not pass the fulfillment
   // value (undefined) as an extra argument to the no-argument snapshot RPC.
-  const entry={revision,received:null as number|null,value:Promise.resolve().then(()=>request())};
+  const entry={revision,started:now(),received:null as number|null,value:Promise.resolve().then(()=>request())};
   cached=entry;
   return entry.value=entry.value.then(value=>{
    entry.received=now();
