@@ -1,24 +1,36 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {rows,extraKeys,languages,firstLayout,sentenceStart,erase} from '../src/keys.ts';
+import fs from 'node:fs';
+import {layouts,symbolRows,keyGrid,firstLayout,nextLayout,insert,erase,move} from '../src/keys.ts';
 
-test('every Russian and English letter can be typed',()=>{
- const ru=new Set([...rows.ru.flat(),...extraKeys.ru]);
- for(const letter of 'абвгдеёжзийклмнопрстуфхцчшщъыьэюя')assert.ok(ru.has(letter),letter);
- const en=new Set(rows.en.flat());
- for(const letter of 'abcdefghijklmnopqrstuvwxyz')assert.ok(en.has(letter),letter);
- const uk=new Set([...rows.uk.flat(),...extraKeys.uk]);
- for(const letter of 'абвгґдеєжзиіїйклмнопрстуфхцчшщьюя’')assert.ok(uk.has(letter),letter);
+const app=fs.readFileSync(new URL('../../ui_extras.py',import.meta.url),'utf8');
+
+test('the panel keyboard has the same layouts and symbols as the app',()=>{
+ const block=app.slice(app.indexOf('LAYOUTS={'),app.indexOf('class AppKeyboard'));
+ const found=Object.fromEntries([...block.matchAll(/'([A-Z]{2})':\[([^\]]+)\]/g)].map(m=>[m[1],[...m[2].matchAll(/'([^']+)'/g)].map(x=>x[1])]));
+ assert.deepEqual(found,layouts);
+ for(const row of symbolRows)assert.ok(app.includes("'"+row+"'"),row);
 });
 
-test('the layout follows the interface language and the last choice',()=>{
- assert.equal(firstLayout('ru',''),'ru');assert.equal(firstLayout('de',''),'en');
- assert.equal(firstLayout('ru','en'),'en');assert.equal(firstLayout('uk','ru'),'uk');
- assert.deepEqual(languages('uk'),['uk','en']);
+test('rows fill the grid without overlapping',()=>{
+ for(const layout of Object.keys(layouts))for(const symbols of [false,true]){
+  const {columns,rows}=keyGrid(layout,symbols,false);
+  assert.equal(rows.length,4);
+  for(const row of rows){
+   let edge=0;
+   for(const cell of row){assert.ok(cell.x>=edge&&cell.width>0,layout);edge=cell.x+cell.width;}
+   assert.ok(edge<=columns,layout);
+  }
+ }
+ assert.equal(keyGrid('RU',false,true).rows[0][0].value,'Ё');
 });
 
-test('capitals start sentences and erasing keeps whole characters',()=>{
- assert.ok(sentenceStart(''));assert.ok(sentenceStart('Готово. '));assert.ok(!sentenceStart('Готово.'));
- assert.ok(!sentenceStart('привет '));
- assert.equal(erase('ок🎮'),'ок');assert.equal(erase(''),'');
+test('text is edited at the cursor, by whole characters',()=>{
+ assert.deepEqual(insert('ок🎮',null,'!'),{text:'ок🎮!',cursor:4});
+ assert.deepEqual(insert('кт',1,'о'),{text:'кот',cursor:2});
+ assert.deepEqual(erase('ок🎮',null),{text:'ок',cursor:2});
+ assert.deepEqual(erase('кот',0),{text:'кот',cursor:0});
+ assert.equal(move('кот',null,-1),2);assert.equal(move('кот',0,-1),0);assert.equal(move('кот',3,1),3);
+ assert.equal(firstLayout('ru',''),'RU');assert.equal(firstLayout('zh',''),'EN');assert.equal(firstLayout('ru','DE'),'DE');
+ assert.equal(nextLayout('RU'),'EN');assert.equal(nextLayout('DE'),'RU');
 });
