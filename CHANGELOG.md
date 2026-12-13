@@ -4,7 +4,7 @@
 
 **Read before updating: Deck AI now approves everything by default.** After this update the agent runs commands, changes files, deletes games and saves and formats drives without asking. Deleted data cannot be recovered. To be asked before deleting, untick "Approve everything, including deleting and formatting" in Settings; to be asked about every action, also untick "Approve everything without asking".
 
-- The panel header has no back arrow (it left the plugin); a "Back" button at the bottom goes one step back inside Deck AI. While the Steam keyboard is open only the logo, a large window with the typed text and a bottom row with Back, voice, clear and send remain.
+- Steam's back arrow stays on the main chat screen only; in inner screens and while typing a "Back" button at the bottom goes one step back inside Deck AI. While the Steam keyboard is open only the logo, a large window with the typed text and a bottom row with Back, voice, clear and send remain.
 - Self-check watches the Steam keyboard for taps whose release never arrives (counts only) and warns once.
 - The chat shows only the conversation: commands and file changes no longer appear in it. The desktop app chat scrolls by dragging with a finger.
 - Fixed: toggles labelled "Game", the chosen AI service forgotten after a restart, a hidden recording on X outside the chat, tool results off screen, copy buttons without feedback, Deck screenshots unavailable with a remote computer, a lost draft after choosing a model.

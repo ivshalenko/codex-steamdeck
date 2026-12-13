@@ -406,8 +406,9 @@ div:has(> .dai-root:not(.dai-fullscreen)){display:flex!important;flex-direction:
 .dai-root.dai-typing-now .dai-draft-field{position:absolute;left:0;bottom:0;width:1px;height:1px;overflow:hidden;opacity:0}
 .dai-caret{display:inline-block;width:2px;height:1.1em;margin:0 1px;vertical-align:text-bottom;background:#8fd3ff}
 .dai-title{display:flex;align-items:center;gap:8px;min-width:0}
-/* Steam's own back arrow would leave the plugin. */
-*:has(>.dai-title)>button.DialogButton{display:none!important}
+/* Steam's back arrow leaves the plugin: it stays on the main chat screen only.
+   While typing and in the inner screens "Назад" at the bottom replaces it. */
+body:has(.dai-root.dai-inner) *:has(>.dai-title)>button.DialogButton{display:none!important}
 .dai-bar{display:flex;gap:6px;flex-shrink:0}
 .dai-root .dai-bar .dai-bar-button.DialogButton{flex:0 0 40px;width:40px!important;min-width:0!important;height:34px;min-height:0!important;margin:0;padding:0!important;display:flex;align-items:center;justify-content:center;font-size:16px;line-height:1;border-radius:6px}
 .dai-root .dai-bar .dai-bar-button.DialogButton.wide{flex:1 1 0;width:auto!important;font-size:13px}
