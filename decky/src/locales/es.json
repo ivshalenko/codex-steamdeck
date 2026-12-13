@@ -978,5 +978,11 @@
  "«Подтверждать всё» включено по умолчанию: агент без вопросов может удалять игры, файлы и сохранения и форматировать накопители. Вернуть удалённое нельзя.": "«Aprobar todo» está activado de forma predeterminada: el agente puede borrar juegos, archivos y partidas guardadas y formatear unidades sin preguntar. Lo borrado no se puede recuperar.",
  "Спрашивать перед удалением": "Preguntar antes de borrar",
  "Это касается и наблюдаемых компьютеров.": "Esto también afecta a los equipos supervisados.",
- "✎ Изменить": "✎ Editar"
+ "✎ Изменить": "✎ Editar",
+ "Клавиатура Deck AI вместо клавиатуры Steam": "Teclado de Deck AI en lugar del de Steam",
+ "Стереть": "Borrar",
+ "Заглавные": "Mayúsculas",
+ "Скрыть клавиатуру": "Ocultar teclado",
+ "Символы": "Símbolos",
+ "Раскладка": "Distribución"
 }

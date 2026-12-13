@@ -397,3 +397,10 @@ div:has(> .dai-root:not(.dai-fullscreen)){display:flex!important;flex-direction:
 .dai-root .dai-draft-preview small{display:block;margin-top:3px;font-size:10px;color:var(--dai-muted)}.dai-draft-preview.dai-focused{outline:2px solid #fff;outline-offset:-2px}
 .dai-answer code{font-family:monospace;font-size:.92em}
 .dai-task-status{position:sticky;top:0;z-index:2;display:flex;flex-direction:column;gap:4px;flex-shrink:0}.dai-task-status:empty{display:none}.dai-task-status>*{background:var(--t-card,#1b2838);padding:5px 7px;border-radius:4px}
+.dai-root .dai-draft-box{padding:6px 8px!important;line-height:1.35;display:block;width:100%!important;min-width:0;height:auto;min-height:32px;margin:0;text-align:left;cursor:text;color:inherit;border:0;font-size:calc(13px * var(--dai-text-scale,1))}.dai-draft-box.editing{outline:1px solid #8fd3ff}
+.dai-caret{display:inline-block;width:1px;height:1.1em;margin-left:1px;vertical-align:text-bottom;background:#8fd3ff}
+.dai-keyboard{display:flex;flex-direction:column;gap:3px;flex-shrink:0;grid-column:1/-1}.dai-key-row{display:flex;gap:2px}
+.dai-root .dai-keyboard .dai-key.DialogButton,.dai-root .dai-keyboard .dai-key{flex:1 1 0!important;width:auto!important;min-width:0!important;height:31px;min-height:31px!important;margin:0!important;padding:0!important;border-radius:4px;font-size:15px;line-height:31px;text-align:center;box-shadow:none}
+.dai-root .dai-keyboard .dai-key.wide{flex-grow:1.5!important;font-size:13px}.dai-root .dai-keyboard .dai-key.space{flex-grow:4!important;font-size:12px}
+.dai-root .dai-keyboard .dai-key.on,.dai-root .dai-keyboard .dai-key.send{background:#1a77b9;color:#fff}.dai-root .dai-keyboard .dai-key:disabled{opacity:.4}
+.dai-root .dai-keyboard .dai-key:focus,.dai-root .dai-keyboard .dai-key.gpfocus{background:#dce8f1;color:#152638}

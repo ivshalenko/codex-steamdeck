@@ -25,6 +25,7 @@ import { AnswerBody } from "./answer";
 import { Onboarding } from "./onboarding";
 import { Action, GameCheckbox, Hint } from "./controls";
 import { AutoApprove } from "./auto-approve";
+import { DeckKeyboard } from "./keyboard";
 import { bumperTab, createHoldToTalk, isSend, isTalk, readHand } from "./input";
 import { ToolsPanel, loadRecovery, type Recovery } from "./tools-panel";
 import { planVoiceCommand, lastUserText, type CommandPlan } from "./voice-command";
@@ -372,8 +373,12 @@ function Panel({fullscreen=false,initialTab="chat"}:{fullscreen?:boolean;initial
  const recording=voiceStarting||data?.voiceState==="recording";
  const voiceProcessing=data?.voiceState==="stopping"||data?.voiceState==="processing";
  const [typingDraft,setTypingDraft]=useState(false);
+ const [keyboardChoice,setKeyboardChoice]=usePreference("deck-ai-keyboard");
+ const ownKeyboard=keyboardChoice!=="steam";
+ const [keyboardOpen,setKeyboardOpen]=useState(false);
+ useEffect(()=>{if(recording||voiceProcessing||tab!=="chat")setKeyboardOpen(false);},[recording,voiceProcessing,tab]);
  const draftFieldRef=useRef<HTMLDivElement>(null);
- const longDraft=!recording&&!voiceProcessing&&!typingDraft&&draft.trim().length>30;
+ const longDraft=!ownKeyboard&&!recording&&!voiceProcessing&&!typingDraft&&draft.trim().length>30;
  useEffect(()=>{if(typingDraft)draftFieldRef.current?.querySelector("input")?.focus();},[typingDraft]);
  const clearDraft=()=>{
   session.discardedVoice=data?.voiceId||"";
@@ -592,6 +597,7 @@ function Panel({fullscreen=false,initialTab="chat"}:{fullscreen?:boolean;initial
  const handlePad=(event:{detail:{button:number;is_repeat?:boolean};stopPropagation:()=>void})=>{
   const {button,is_repeat}=event.detail;
   if(is_repeat||setupOpen)return;
+  if(keyboardOpen)return;
   if(tab==="chat"&&isTalk(button,hand)){if(data&&!busy&&(composing||recording))hold.press();return;}
   if(isSend(button,hand)){if(canSend){event.stopPropagation();submit();}return;}
   // In the narrow panel only chat and history: other tabs would jump to full screen.
@@ -602,7 +608,7 @@ function Panel({fullscreen=false,initialTab="chat"}:{fullscreen?:boolean;initial
    {([["chat",t("Чат"),<Icon name="chat"/>],["history",t("История"),<Icon name="history"/>],["repair",t("Ремонт"),<Icon name="game"/>],["settings",t("Настройки"),<Icon name="settings"/>]] as const).map(([id,label,icon])=><div key={id} role="tab" aria-selected={tab===id} className={"dai-tab "+(tab===id?"selected":"")}><Action disabled={busy} label={label} onClick={()=>{if((id==="settings"||id==="repair")&&!fullscreen)openFullscreen(id);else showTab(id);}}>{icon}<span>{label}</span></Action></div>)}
    {!fullscreen&&<div className="dai-tab dai-tab-expand"><Action disabled={busy} onClick={()=>openFullscreen(tab)} label={t("На весь экран")}><Icon name="expand"/></Action></div>}
   </Focusable>;
- return <Focusable style={{"--dai-text-scale":appearance.tv==="on"?Math.max(1,textScale)*1.3:textScale} as CSSProperties} data-text-scale={textScale} data-language={uiLanguage} data-theme={appearance.theme} data-density={appearance.density} data-bubbles={appearance.bubbles} data-layout={layout} data-tv={appearance.tv} data-contrast={appearance.contrast} data-brand="midnight" data-hand={hand} className={"dai-root"+(fullscreen?" dai-fullscreen":"")} onSecondaryButton={()=>{if((composing||(recording&&tab==="chat"))&&!busy)hold.press();}} onSecondaryActionDescription={composing?(recording?t("Стоп"):t("Голос")):undefined} onButtonUp={event=>{if(isTalk(event.detail.button,hand))hold.release();}} onOptionsButton={()=>{if(canSend)submit();}} onOptionsActionDescription={canSend?t("Отправить"):undefined} actionDescriptionMap={bumpers&&!setupOpen?{[GamepadButton.BUMPER_LEFT]:t("Вкладка ←"),[GamepadButton.BUMPER_RIGHT]:t("Вкладка →")}:undefined} onButtonDown={handlePad} onCancel={event=>{
+ return <Focusable style={{"--dai-text-scale":appearance.tv==="on"?Math.max(1,textScale)*1.3:textScale} as CSSProperties} data-text-scale={textScale} data-language={uiLanguage} data-theme={appearance.theme} data-density={appearance.density} data-bubbles={appearance.bubbles} data-layout={layout} data-tv={appearance.tv} data-contrast={appearance.contrast} data-brand="midnight" data-hand={hand} className={"dai-root"+(fullscreen?" dai-fullscreen":"")} onSecondaryButton={()=>{if(!keyboardOpen&&(composing||(recording&&tab==="chat"))&&!busy)hold.press();}} onSecondaryActionDescription={composing?(recording?t("Стоп"):t("Голос")):undefined} onButtonUp={event=>{if(isTalk(event.detail.button,hand))hold.release();}} onOptionsButton={()=>{if(canSend&&!keyboardOpen)submit();}} onOptionsActionDescription={canSend?t("Отправить"):undefined} actionDescriptionMap={bumpers&&!setupOpen?{[GamepadButton.BUMPER_LEFT]:t("Вкладка ←"),[GamepadButton.BUMPER_RIGHT]:t("Вкладка →")}:undefined} onButtonDown={handlePad} onCancel={event=>{
   if(setupOpen){event.stopPropagation();if((onboarding||0)>0){setSetupService("");setOnboarding(0);}else closeSetup();}
   else if(toolsScreen&&tab==="chat"){event.stopPropagation();setToolsScreen(toolsScreen==="menu"?"":toolsScreen.startsWith("game:")?"games":"menu");}
   else if(moreOpen){event.stopPropagation();setMoreOpen(false);}
@@ -686,13 +692,19 @@ function Panel({fullscreen=false,initialTab="chat"}:{fullscreen?:boolean;initial
      {images.length>0&&<div className="dai-attachments">{images.map((image,i)=><Action key={image.path+":"+i} onClick={()=>setImages(old=>old.filter((_,n)=>n!==i))}>× {image.name}</Action>)}</div>}
      {(recording||voiceProcessing)&&<div className="dai-voice-preview" role="status" aria-live="polite"><span className="dai-record-dot" aria-hidden="true"/><div><strong>{recording?t("● Запись · распознанный текст"):t("Завершаю распознавание…")}</strong><span role="textbox" aria-label={t("Распознанная речь")} aria-readonly="true">{(data?.voiceId!==session.discardedVoice?data?.voiceText:"")||(["ru","en","ru-fast","en-fast"].includes(lang)?t("Здесь появится распознанная речь"):t("Записываю. Текст появится после «Стоп»."))}</span></div></div>}
      {longDraft&&<Focusable className="dai-draft-preview" focusClassName="dai-focused" onActivate={()=>setTypingDraft(true)} onClick={()=>setTypingDraft(true)}>{draft}<small>{t("✎ Изменить")}</small></Focusable>}
-     <form style={{display:"contents"}} onSubmit={e=>{e.preventDefault();submit();}}><div className="dai-draft-field" ref={draftFieldRef} style={longDraft?{display:"none"}:undefined} onFocusCapture={()=>setTypingDraft(true)} onBlurCapture={()=>setTypingDraft(false)} key={draftOwner(data)||"new"} data-draft-owner={draftOwner(data)} onInputCapture={e=>{const target=e.target as HTMLInputElement;if(target.tagName==="INPUT")editDraft(target.value,e.currentTarget.dataset.draftOwner||"");}}><TextField disabled={recording||voiceProcessing} value={draft} placeholder={t("Спросить об игре…")} onChange={e=>editDraft(e.target.value,e.target.closest<HTMLElement>(".dai-draft-field")?.dataset.draftOwner??draftId.current)} onKeyDown={e=>{if((e.key==="Enter"||e.keyCode===13)&&!e.shiftKey&&!(e.nativeEvent as KeyboardEvent).isComposing){e.preventDefault();submit();}}}/></div></form>
-     <Focusable className={"dai-compose-actions dai-compact-actions"+(recording?" recording":"")} flow-children="horizontal">
+     {ownKeyboard?<>
+      <DialogButton className={"dai-draft-preview dai-draft-box"+(keyboardOpen?" editing":"")} aria-label={t("Спросить об игре…")} onClick={()=>setKeyboardOpen(true)}>
+       {draft||(!keyboardOpen&&<span className="dai-muted">{t("Спросить об игре…")}</span>)}{keyboardOpen&&<span className="dai-caret" aria-hidden="true"/>}
+      </DialogButton>
+      {keyboardOpen&&!recording&&!voiceProcessing&&<DeckKeyboard text={draft} edit={change=>editDraft(change(drafts.read(draftId.current)))} canSend={!busy&&!disconnect&&!ro&&!!draft.trim()} onSend={()=>{setKeyboardOpen(false);submit();}} onClose={()=>setKeyboardOpen(false)}/>}
+     </>:
+     <form style={{display:"contents"}} onSubmit={e=>{e.preventDefault();submit();}}><div className="dai-draft-field" ref={draftFieldRef} style={longDraft?{display:"none"}:undefined} onFocusCapture={()=>setTypingDraft(true)} onBlurCapture={()=>setTypingDraft(false)} key={draftOwner(data)||"new"} data-draft-owner={draftOwner(data)} onInputCapture={e=>{const target=e.target as HTMLInputElement;if(target.tagName==="INPUT")editDraft(target.value,e.currentTarget.dataset.draftOwner||"");}}><TextField disabled={recording||voiceProcessing} value={draft} placeholder={t("Спросить об игре…")} onChange={e=>editDraft(e.target.value,e.target.closest<HTMLElement>(".dai-draft-field")?.dataset.draftOwner??draftId.current)} onKeyDown={e=>{if((e.key==="Enter"||e.keyCode===13)&&!e.shiftKey&&!(e.nativeEvent as KeyboardEvent).isComposing){e.preventDefault();submit();}}}/></div></form>}
+     {!(ownKeyboard&&keyboardOpen)&&<Focusable className={"dai-compose-actions dai-compact-actions"+(recording?" recording":"")} flow-children="horizontal">
       {recording?<Action onClick={cancelVoice}>{t("Отменить")}</Action>:<Action label={t("Ещё")} onClick={()=>{setMoreOpen(true);setMediaOpen(false);}}><Icon name="plus"/></Action>}
       <Action recording={recording||voiceProcessing} disabled={!data||voiceProcessing||busy} onClick={()=>void toggleVoice()}><Icon name="microphone"/>{recording?t("Готово"):t("Голос")}</Action>
       {data?.active&&data.provider==="codex"&&<Action disabled={busy} label={t("Остановить ответ")} onClick={()=>void run(async()=>{await stop();accept(await snapshot());})}><Icon name="stop"/></Action>}
       {!recording&&<Action primary disabled={busy||disconnect||ro||voiceProcessing||!draft.trim()} onClick={submit}>{busy?"…":t("Отправить")}</Action>}
-     </Focusable>
+     </Focusable>}
     </div>
    </>}
   </div></div>}
@@ -785,6 +797,7 @@ function Panel({fullscreen=false,initialTab="chat"}:{fullscreen?:boolean;initial
     <div className="dai-game-setting"><span className="dai-muted">{t("Подавление шума микрофона")}</span><GameCheckbox label={t("Вкл.")} checked={!!data?.noiseFilter} disabled={!data||ro} onChange={toggleNoise}/></div>
     <Hint text={t("Голосом можно сказать «отправь», «сотри» или «повтори».")}/>
     {data?.speechVersion===2&&!data.speechReady&&<p className="dai-muted">{t("Другие языки загружаются в настольном Deck AI → Настройки → Языки.")}</p>}
+    <div className="dai-game-setting"><span className="dai-muted">{t("Клавиатура Deck AI вместо клавиатуры Steam")}</span><GameCheckbox checked={ownKeyboard} onChange={()=>setKeyboardChoice(ownKeyboard?"steam":"own")}/></div>
     <div className="dai-game-setting"><span className="dai-muted">{t("Добавлять только название игры")}</span><GameCheckbox checked={gameContextEnabled} onChange={toggleGameContext}/></div>
     <div className="dai-game-setting"><span className="dai-muted">{t("Сообщать о готовности задач (уведомления Steam)")}</span><GameCheckbox checked={notify} onChange={()=>{const next=!notify;localStorage.setItem("deck-ai-notify",next?"on":"off");setNotify(next);}}/></div>
     <div className="dai-game-setting"><span className="dai-muted">{t("Отправлять голосовое сообщение через 3 с после «Стоп»")}</span><GameCheckbox checked={autoSend} onChange={()=>{const next=!autoSend;localStorage.setItem("deck-ai-auto-send",next?"on":"off");setAutoSend(next);}}/></div>

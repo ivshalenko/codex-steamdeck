@@ -978,5 +978,11 @@
  "«Подтверждать всё» включено по умолчанию: агент без вопросов может удалять игры, файлы и сохранения и форматировать накопители. Вернуть удалённое нельзя.": "« Tout approuver » est activé par défaut : l’agent peut supprimer des jeux, des fichiers et des sauvegardes et formater des disques sans demander. Ce qui est supprimé est irrécupérable.",
  "Спрашивать перед удалением": "Demander avant de supprimer",
  "Это касается и наблюдаемых компьютеров.": "Cela vaut aussi pour les ordinateurs surveillés.",
- "✎ Изменить": "✎ Modifier"
+ "✎ Изменить": "✎ Modifier",
+ "Клавиатура Deck AI вместо клавиатуры Steam": "Clavier Deck AI au lieu du clavier Steam",
+ "Стереть": "Effacer",
+ "Заглавные": "Majuscules",
+ "Скрыть клавиатуру": "Masquer le clavier",
+ "Символы": "Symboles",
+ "Раскладка": "Disposition"
 }
