@@ -83,11 +83,11 @@ const groups=[
 ] as const;
 const menu=groups.flatMap<readonly [string,string]>(group=>group.items);
 
-export function ToolsPanel({screen,...context}:ToolsContext&{screen:string}){
+export function ToolsPanel({screen,backAtBottom,...context}:ToolsContext&{screen:string}&{backAtBottom?:boolean}){
  const {open}=context;
  const title=screen.startsWith('game:')?games.get(Number(screen.slice(5)))?.name||screen.slice(5):t(menu.find(([id])=>id===screen)?.[1]||'Инструменты');
  return <div className="dai-stack-content dai-tools">
-  <Action onClick={()=>open(screen==='menu'?'':screen.startsWith('game:')?'games':'menu')}>{screen==='menu'?t('← К сообщению'):t('Назад')}</Action>
+  {!backAtBottom&&<Action onClick={()=>open(screen==='menu'?'':screen.startsWith('game:')?'games':'menu')}>{t('Назад')}</Action>}
   <h3>{title}</h3>
   {context.readOnly&&<p className="dai-muted">{t('Режим только чтения: действия, меняющие устройство, отключены.')}</p>}
   {screen==='menu'&&groups.map(group=><div className="dai-tool-group" key={group.title}><h4>{t(group.title)}</h4>{group.items.map(([id,label])=><Action key={id} onClick={()=>open(id)}>{t(label)}</Action>)}</div>)}

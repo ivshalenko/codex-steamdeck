@@ -26,7 +26,7 @@ import { Onboarding } from "./onboarding";
 import { Action, GameCheckbox, Hint } from "./controls";
 import { AutoApprove } from "./auto-approve";
 import { startKeyboardWatch, steamKeyboardTop, hideSteamKeyboard } from "./keyboard-watch";
-import { TitleBar, typingBar, type TypingActions } from "./typing-bar";
+import { TitleBar, TypingBar, BackBar } from "./typing-bar";
 import { bumperTab, createHoldToTalk, isSend, isTalk, readHand } from "./input";
 import { ToolsPanel, loadRecovery, type Recovery } from "./tools-panel";
 import { planVoiceCommand, lastUserText, type CommandPlan } from "./voice-command";
@@ -582,22 +582,17 @@ function Panel({fullscreen=false,initialTab="chat"}:{fullscreen?:boolean;initial
  const setupOpen=!!data&&onboarding!==null;
  const composing=!setupOpen&&tab==="chat"&&!toolsScreen&&!queueOpen&&!mediaOpen&&!moreOpen;
  const canSend=composing&&!busy&&!disconnect&&!ro&&!recording&&!voiceProcessing&&!!draft.trim();
- const headActions=useRef<TypingActions|null>(null);
  const closeKeyboard=()=>{hideSteamKeyboard();draftFieldRef.current?.querySelector("input")?.blur();setTypingLatch(false);setTypingDraft(false);setKeyboardTop(null);};
- headActions.current={
-  close:closeKeyboard,
-  voice:()=>{closeKeyboard();void toggleVoice();},
-  clear:()=>{editDraft("");setDraft("");},
-  send:()=>{submit();closeKeyboard();},
- };
- // The header lives outside the panel: tell it when typing starts and ends.
- const headCanSend=canSend,headHasText=!!draft;
- useEffect(()=>{
-  if(fullscreen)return;
-  if(!typingNow){typingBar.set(null);return;}
-  typingBar.set({canSend:headCanSend,hasText:headHasText,actions:{close:()=>headActions.current?.close(),voice:()=>headActions.current?.voice(),clear:()=>headActions.current?.clear(),send:()=>headActions.current?.send()}});
- },[fullscreen,typingNow,headCanSend,headHasText]);
- useEffect(()=>()=>{if(!fullscreen)typingBar.set(null);},[]);
+ // "Назад" at the bottom: one step back inside Deck AI, never out of the plugin.
+ const stepBack:(()=>void)|null=
+  setupOpen?null
+  :toolsScreen&&tab==="chat"?()=>setToolsScreen(toolsScreen==="menu"?"":toolsScreen.startsWith("game:")?"games":"menu")
+  :moreOpen?()=>setMoreOpen(false)
+  :queueOpen?()=>setQueueOpen(false)
+  :mediaOpen?()=>setMediaOpen(false)
+  :tab==="history"&&filesOpen?()=>{if(file)setFile(null);else setFilesOpen(false);}
+  :tab!=="chat"?()=>{setTab("chat");setToolsScreen("");setMediaOpen(false);setQueueOpen(false);}
+  :null;
  const tabOrder:Tab[]=["chat","history","repair","settings"];
  const showTab=(next:Tab)=>{setTab(next);setMediaOpen(false);setQueueOpen(false);setToolsScreen("");};
  const reconnect=()=>void run(async()=>{accept(await refresh());});
@@ -650,8 +645,8 @@ function Panel({fullscreen=false,initialTab="chat"}:{fullscreen?:boolean;initial
   <div className="dai-page" role="tabpanel" aria-label={tab==="chat"?t("Чат"):tab==="history"?t("История"):tab==="repair"?t("Ремонт"):t("Настройки")}>
   {tab==="repair"&&<GameScroll className="dai-scroll dai-stack"><RepairPanel copy={copyMessage}/></GameScroll>}
   {tab==="chat"&&<div className="dai-chat-layout">{sidebar}<div className={"dai-chat-main"+(data?.approvals?.length?" has-approvals":"")}>
-   {toolsScreen?<GameScroll key={"tools:"+toolsScreen} className="dai-scroll dai-stack"><ToolsPanel screen={toolsScreen} open={openTools} readOnly={ro} copy={copyMessage} askAgent={agent&&!disconnect?runCommand:undefined} recovery={recovery} setRecovery={setRecovery}/></GameScroll>:queueOpen?<GameScroll key="queue" ref={queueRef} className="dai-scroll dai-stack dai-queue-view"><div className="dai-stack-content">
-    <Action onClick={()=>setQueueOpen(false)}>{t("← К сообщению")}</Action>
+   {toolsScreen?<GameScroll key={"tools:"+toolsScreen} className="dai-scroll dai-stack"><ToolsPanel screen={toolsScreen} backAtBottom={!fullscreen} open={openTools} readOnly={ro} copy={copyMessage} askAgent={agent&&!disconnect?runCommand:undefined} recovery={recovery} setRecovery={setRecovery}/></GameScroll>:queueOpen?<GameScroll key="queue" ref={queueRef} className="dai-scroll dai-stack dai-queue-view"><div className="dai-stack-content">
+    {fullscreen&&<Action onClick={()=>setQueueOpen(false)}>{t("Назад")}</Action>}
     <h3>{t("Очередь запросов · ")}{data?.queueTotal??data?.outbox.length??0}</h3>
     <Hint text={t("Ожидающие запросы ещё не отправлены. Запросы выполняются по очереди; занятый чат ждёт завершения текущего ответа.")}/>
     <p className="dai-muted">{t("В этом чате ожидают: ")}{queueCounts(data?.outbox||[],data?.threadId||"",data?.remoteHost||"").current}{t(". В других чатах: ")}{queueCounts(data?.outbox||[],data?.threadId||"",data?.remoteHost||"").other}.</p>
@@ -668,7 +663,7 @@ function Panel({fullscreen=false,initialTab="chat"}:{fullscreen?:boolean;initial
      {job.threadId&&<Action disabled={busy} onClick={()=>void run(async()=>{if((job.host||"")!==(data?.remoteHost||""))accept(await remoteHost(job.host||""));accept(await selectThread(job.threadId!));setTab("chat");setQueueOpen(false);})}>{t("Открыть чат")}</Action>}
     </section>)}
    </div></GameScroll>:mediaOpen?<GameScroll className="dai-scroll dai-stack"><div className="dai-stack-content">
-    <Action onClick={()=>setMediaOpen(false)}>{t("← К сообщению")}</Action>
+    {fullscreen&&<Action onClick={()=>setMediaOpen(false)}>{t("Назад")}</Action>}
     <section className="dai-section dai-game-context"><h3><Icon name="game"/>{t(" Контекст игры")}</h3>
      <p className="dai-muted">{game?game.name:t("Сейчас Steam не сообщает о запущенной игре.")}</p>
      {game&&<p className="dai-muted">{game.status||t("Игра не передаёт описание текущего места или задания.")}</p>}
@@ -685,7 +680,7 @@ function Panel({fullscreen=false,initialTab="chat"}:{fullscreen?:boolean;initial
     <Action disabled={!video||busy} onClick={()=>void run(async()=>{const result=await videoFrames(video);attachMedia(result.frames);})}>{t("Добавить кадры из видео")}</Action>
     {!data?.screenshots.length&&!data?.videos.length&&<p className="dai-muted">{t("Сделайте скриншот в игре: Steam + R1. Он появится здесь.")}</p>}
    </div></GameScroll>:moreOpen?<GameScroll key="more" className="dai-scroll dai-stack"><div className="dai-stack-content">
-    <Action primary onClick={()=>setMoreOpen(false)}>{t("← К сообщению")}</Action>
+    {fullscreen&&<Action primary onClick={()=>setMoreOpen(false)}>{t("Назад")}</Action>}
     <Focusable className="dai-more-grid" flow-children="grid">
      <Action disabled={busy||ro||data?.active} onClick={()=>{setMoreOpen(false);startChat();}}><Icon name="plus"/>{t("Новый чат")}</Action>
      <Action disabled={busy} onClick={()=>{setMoreOpen(false);setMediaOpen(true);}}><Icon name="attachment"/>{t("Вложения")}</Action>
@@ -724,11 +719,12 @@ function Panel({fullscreen=false,initialTab="chat"}:{fullscreen?:boolean;initial
       {data?.active&&data.provider==="codex"&&<Action disabled={busy} label={t("Остановить ответ")} onClick={()=>void run(async()=>{await stop();accept(await snapshot());})}><Icon name="stop"/></Action>}
       {!recording&&<Action primary disabled={busy||disconnect||ro||voiceProcessing||!draft.trim()} onClick={submit}>{busy?"…":t("Отправить")}</Action>}
      </Focusable>
+     {typingNow&&<TypingBar canSend={canSend} hasText={!!draft} onBack={closeKeyboard} onVoice={()=>{closeKeyboard();void toggleVoice();}} onClear={()=>{editDraft("");setDraft("");}} onSend={()=>{submit();closeKeyboard();}}/>}
     </div>
    </>}
   </div></div>}
   {tab==="history"&&filesOpen&&<GameScroll className="dai-scroll dai-stack"><div className="dai-stack-content">
-   <Action disabled={busy} onClick={()=>{if(file)setFile(null);else setFilesOpen(false);}}>← {file?t("К папке"):t("Назад")}</Action>
+   {fullscreen&&<Action disabled={busy} onClick={()=>{if(file)setFile(null);else setFilesOpen(false);}}>{file?t("К папке"):t("Назад")}</Action>}
    <h3>{file?file.path.split("/").pop():folder}</h3>
    <p className="dai-muted">{t("Устройство · ")}{(file?.host??folderHost)||"Steam Deck"}</p>
    {filesStale&&<p role="status">{t("Выбрано другое устройство. Вернитесь к исходному устройству, чтобы сохранить правки или продолжить просмотр папки.")}</p>}
@@ -855,6 +851,7 @@ function Panel({fullscreen=false,initialTab="chat"}:{fullscreen?:boolean;initial
    </div></section>
   </div></div></GameScroll>}
   </div></>}
+  {stepBack&&!typingNow&&!fullscreen&&<BackBar onBack={stepBack}/>}
  </Focusable>;
 }
 let lastEvent:number|null=null;
