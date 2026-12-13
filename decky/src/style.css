@@ -405,4 +405,12 @@ div:has(> .dai-root:not(.dai-fullscreen)){display:flex!important;flex-direction:
 .dai-root.dai-typing-now .dai-draft-preview{flex:1 1 0;min-height:0;max-height:none;font-size:calc(19px * var(--dai-text-scale,1));line-height:1.35;padding:10px 12px}
 .dai-root.dai-typing-now .dai-draft-field{position:absolute;left:0;bottom:0;width:1px;height:1px;overflow:hidden;opacity:0}
 .dai-caret{display:inline-block;width:2px;height:1.1em;margin:0 1px;vertical-align:text-bottom;background:#8fd3ff}
-@media(max-height:330px){.dai-title-name{display:none}}
+.dai-title{display:inline-flex;align-items:center;gap:8px}
+.dai-title.dai-title-typing{display:flex;flex:1;min-width:0;gap:5px}.dai-head-gap{flex:1}
+/* Steam's own back arrow sits next to the title and would leave the plugin. */
+*:has(>.dai-title-typing)>button.DialogButton{display:none!important}
+.dai-title-typing .dai-head-button.DialogButton{width:38px!important;min-width:0!important;height:30px;min-height:0!important;flex:0 0 38px;margin:0;padding:0!important;display:flex;align-items:center;justify-content:center;font-size:17px;line-height:1;border-radius:6px}
+.dai-title-typing .dai-head-button.DialogButton.send{width:52px!important;flex-basis:52px;background:#1a77b9;color:#fff}
+.dai-title-typing .dai-head-button.DialogButton.sure{background:#8c3b3b;color:#fff;font-size:13px}
+.dai-title-typing .dai-head-button.DialogButton:disabled{opacity:.4}
+.dai-title-typing .dai-head-button.DialogButton.gpfocus{outline:2px solid #fff}

@@ -984,5 +984,6 @@
  "Клавиатура Steam: сбоев не замечено": "Clavier Steam : aucun défaut constaté",
  "Нажатий: {0}, не засчитано: {1}": "Frappes : {0}, non prises en compte : {1}",
  "Что помогает: перезагрузить Steam Deck, обновить SteamOS, диктовать голосом или подключить физическую клавиатуру.": "Ce qui aide : redémarrer le Steam Deck, mettre SteamOS à jour, dicter ou brancher un clavier.",
- "Считать заново": "Remettre à zéro"
+ "Считать заново": "Remettre à zéro",
+ "Скрыть клавиатуру": "Masquer le clavier"
 }

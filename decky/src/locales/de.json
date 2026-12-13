@@ -984,5 +984,6 @@
  "Клавиатура Steam: сбоев не замечено": "Steam-Tastatur: keine Fehler bemerkt",
  "Нажатий: {0}, не засчитано: {1}": "Eingaben: {0}, nicht erkannt: {1}",
  "Что помогает: перезагрузить Steam Deck, обновить SteamOS, диктовать голосом или подключить физическую клавиатуру.": "Hilft: Steam Deck neu starten, SteamOS aktualisieren, diktieren oder eine Tastatur anschließen.",
- "Считать заново": "Zählung zurücksetzen"
+ "Считать заново": "Zählung zurücksetzen",
+ "Скрыть клавиатуру": "Tastatur ausblenden"
 }

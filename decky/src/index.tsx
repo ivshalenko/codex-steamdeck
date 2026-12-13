@@ -25,7 +25,8 @@ import { AnswerBody } from "./answer";
 import { Onboarding } from "./onboarding";
 import { Action, GameCheckbox, Hint } from "./controls";
 import { AutoApprove } from "./auto-approve";
-import { startKeyboardWatch, steamKeyboardTop } from "./keyboard-watch";
+import { startKeyboardWatch, steamKeyboardTop, hideSteamKeyboard } from "./keyboard-watch";
+import { TitleBar, typingBar, type TypingActions } from "./typing-bar";
 import { bumperTab, createHoldToTalk, isSend, isTalk, readHand } from "./input";
 import { ToolsPanel, loadRecovery, type Recovery } from "./tools-panel";
 import { planVoiceCommand, lastUserText, type CommandPlan } from "./voice-command";
@@ -380,7 +381,10 @@ function Panel({fullscreen=false,initialTab="chat"}:{fullscreen?:boolean;initial
   const timer=setInterval(()=>setKeyboardTop(steamKeyboardTop()),250);
   return()=>clearInterval(timer);
  },[]);
- const typingNow=typingDraft&&keyboardTop!==null&&!recording&&!voiceProcessing;
+ // Stays on until the keyboard closes: pressing a header button takes the focus.
+ const [typingLatch,setTypingLatch]=useState(false);
+ useEffect(()=>{if(keyboardTop===null)setTypingLatch(false);else if(typingDraft)setTypingLatch(true);},[keyboardTop,typingDraft]);
+ const typingNow=typingLatch&&keyboardTop!==null&&!recording&&!voiceProcessing;
  const longDraft=typingNow||(!recording&&!voiceProcessing&&!typingDraft&&draft.trim().length>30);
  const caretAt=caret===null?draft.length:Math.min(caret,draft.length);
  useEffect(()=>{if(typingDraft)draftFieldRef.current?.querySelector("input")?.focus();},[typingDraft]);
@@ -578,6 +582,22 @@ function Panel({fullscreen=false,initialTab="chat"}:{fullscreen?:boolean;initial
  const setupOpen=!!data&&onboarding!==null;
  const composing=!setupOpen&&tab==="chat"&&!toolsScreen&&!queueOpen&&!mediaOpen&&!moreOpen;
  const canSend=composing&&!busy&&!disconnect&&!ro&&!recording&&!voiceProcessing&&!!draft.trim();
+ const headActions=useRef<TypingActions|null>(null);
+ const closeKeyboard=()=>{hideSteamKeyboard();draftFieldRef.current?.querySelector("input")?.blur();setTypingLatch(false);setTypingDraft(false);setKeyboardTop(null);};
+ headActions.current={
+  close:closeKeyboard,
+  voice:()=>{closeKeyboard();void toggleVoice();},
+  clear:()=>{editDraft("");setDraft("");},
+  send:()=>{submit();closeKeyboard();},
+ };
+ // The header lives outside the panel: tell it when typing starts and ends.
+ const headCanSend=canSend,headHasText=!!draft;
+ useEffect(()=>{
+  if(fullscreen)return;
+  if(!typingNow){typingBar.set(null);return;}
+  typingBar.set({canSend:headCanSend,hasText:headHasText,actions:{close:()=>headActions.current?.close(),voice:()=>headActions.current?.voice(),clear:()=>headActions.current?.clear(),send:()=>headActions.current?.send()}});
+ },[fullscreen,typingNow,headCanSend,headHasText]);
+ useEffect(()=>()=>{if(!fullscreen)typingBar.set(null);},[]);
  const tabOrder:Tab[]=["chat","history","repair","settings"];
  const showTab=(next:Tab)=>{setTab(next);setMediaOpen(false);setQueueOpen(false);setToolsScreen("");};
  const reconnect=()=>void run(async()=>{accept(await refresh());});
@@ -886,7 +906,7 @@ export default definePlugin(()=>{
  const stopKeyboardWatch=startKeyboardWatch(()=>toaster.toast({title:"Deck AI",body:t("Клавиатура Steam теряет нажатия. Подробности: Инструменты → Самопроверка."),duration:12000}));
  // The server may outlive a frontend reload.
  void phoneCall("info").then(phoneStore.set).catch(()=>{});
- return {name:"Deck AI",titleView:<span style={{display:"inline-flex",alignItems:"center",gap:8}}><BrandLogo size={22}/><span className="dai-title-name">Deck AI</span></span>,content:<Panel/>,icon:<BrandLogo size={20}/>,onDismount(){
+ return {name:"Deck AI",titleView:<TitleBar/>,content:<Panel/>,icon:<BrandLogo size={20}/>,onDismount(){
   if(returnToPanel)clearTimeout(returnToPanel);
   clearInterval(notifier);
   stopRepairPolling();

@@ -43,6 +43,12 @@ export function steamKeyboardTop():number|null{
  }catch{return null;}
 }
 
+export function hideSteamKeyboard(){
+ try{
+  const instance=focused(),manager=(instance?.m_VirtualKeyboardManager||instance?.VirtualKeyboardManager) as {SetVirtualKeyboardHidden?:()=>void}|undefined;
+  manager?.SetVirtualKeyboardHidden?.();
+ }catch{}
+}
 export function startKeyboardWatch(onFault:()=>void){
  let told=false;
  const tracker=createTracker(readStats(localStorage.getItem(statsKey)),stats=>{
