@@ -61,6 +61,32 @@ const work2=[{role:'user',id:'u1',text:'Отметь победу над бос�
  ...[1,2,3,4,5,6].map(n=>({role:'tool',id:'t'+n,text:'$ ls ~/.local/share/Steam/steamapps/common\n[код 0]\n/home/deck/.local/share/Steam/steamapps/common/Game '+n})),
  {role:'assistant',id:'a1',text:'Исправил **четвёртый слот Silksong**. Награда **«Жемчужина глубин»** уже в инвентаре.\n\nСделал резервную копию. Загрузите четвёртый слот.'}];
 shots.push(['20-chat-commands',{storage:done,messages:work2}]);
+// RELEASE=1: the English pictures published with a release, all on demo data.
+if(process.env.RELEASE){
+ const en={'deck-ai-onboarding':'done','deck-ai-language':'en'};
+ const talk=[{id:'1',role:'user',text:'The game crashes on the title screen. What should I check?'},
+  {id:'2',role:'assistant',text:'I switched it to **Proton Experimental** and made a **backup of your saves** first.\n\n1. Start the game from the library.\n2. If it still crashes, tell me and I will read the logs.'}];
+ const auto={autoApprove:true,autoApproveFull:true};
+ const snapshot={status:'Ready',threads:[{id:'t1',name:'Proton for an older game',updatedAt:1}],...auto};
+ const typing=async page=>{await page.evaluate(()=>{
+   const doc={querySelectorAll:()=>[{getBoundingClientRect:()=>({top:999})}],addEventListener(){},removeEventListener(){}};
+   window.SteamUIStore={GetFocusedWindowInstance:()=>({m_VirtualKeyboardManager:{IsShowingVirtualKeyboard:{Value:true},SetVirtualKeyboardHidden(){}},BrowserWindow:{document:doc}})};
+   document.querySelector('.dai-draft-preview')?.click();
+  });await new Promise(r=>setTimeout(r,500));await page.evaluate(()=>{const i=document.querySelector('.dai-draft-field input');i.blur();i.focus();
+  });await new Promise(r=>setTimeout(r,900));};
+ const base={storage:en,messages:talk,snapshot};
+ shots.length=0;
+ shots.push(
+  ['01-first-run',{storage:{'deck-ai-language':'en'},snapshot:{...snapshot,autoApproveDefault:true}}],
+  ['02-chat',base],
+  ['03-typing',{...base,storage:{...en,'codex-game-draft:t1':'Install the game from my Downloads folder and add it to Steam under its proper name'},viewport:{width:300,height:256},steps:[typing]}],
+  ['04-more-menu',{...base,steps:[click('More')]}],
+  ['05-history',{...base,steps:[click('History')]}],
+  ['06-tools',{...base,steps:[click('More'),click('Tools')]}],
+  ['07-self-check',{...base,storage:{...en,'deck-ai-keyboard-stats':'{"presses":214,"lost":0}'},checks:[{id:'network',status:'ok',message:'Internet is working.',action:''},{id:'decky',status:'ok',message:'Decky Loader is running.',action:''},{id:'codex',status:'ok',message:'Codex is installed and signed in.',action:''}],steps:[click('More'),click('Tools'),click('Self-check')]}],
+  ['08-auto-approve',{...base,storage:{...en,'deck-ai-approve-default-seen':'on'},snapshot:{...snapshot,autoApproveDefault:true},fullscreen:true,viewport:wide,steps:[click('Settings'),async page=>page.evaluate(()=>document.querySelector('.dai-auto-settings')?.scrollIntoView({block:'center'}))]}],
+ );
+}
 const browser=await puppeteer.launch({executablePath:process.env.CHROME||'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true,userDataDir:join(work,'profile'),args:['--allow-file-access-from-files']});
 let failed=0;
 try{

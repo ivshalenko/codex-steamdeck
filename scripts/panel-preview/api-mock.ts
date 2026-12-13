@@ -25,7 +25,7 @@ const snapshot={
 const replies:Record<string,(...args:any[])=>unknown>={
  signin:()=>({services}),
  keyboard_status:()=>({supported:false}),
- tool:(name:string)=>name==='storage_report'?{state:'done',result:{items:[{key:'a',kind:'shadercache',appid:'620',name:'Portal 2',size:2.4e9,installed:true,orphan:false,protected:false,reason:'',warning:''}],missing_libraries:[],total:2.4e9}}:({state:'done',result:{os_updated:false,needs_decky:false,missing:[],can_restore:false,message:'',action:''}}),
+ tool:(name:string)=>name==='self_check'&&scenario.checks?{state:'done',result:scenario.checks}:name==='storage_report'?{state:'done',result:{items:[{key:'a',kind:'shadercache',appid:'620',name:'Portal 2',size:2.4e9,installed:true,orphan:false,protected:false,reason:'',warning:''}],missing_libraries:[],total:2.4e9}}:({state:'done',result:{os_updated:false,needs_decky:false,missing:[],can_restore:false,message:'',action:''}}),
  update_status:()=>({installed:{plugin:'1.0.0-rc.27'},preferences:{automatic:false,channel:'automatic'}}),
  library_status:()=>({available:false,hasBackup:false,version:''}),
  poll_events:()=>({latest:0,notifications:[]}),
