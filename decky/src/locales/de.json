@@ -300,8 +300,6 @@
  "Средняя": "Mittel",
  "Высокая": "Hoch",
  "Повторить": "Wiederholen",
- "Вставить": "Einfügen",
- "Пробел": "Leertaste",
  "Скрыть": "Ausblenden",
  "Скрыть окно": "Fenster ausblenden",
  "Свернуть": "Minimieren",
@@ -979,11 +977,12 @@
  "Спрашивать перед удалением": "Vor dem Löschen fragen",
  "Это касается и наблюдаемых компьютеров.": "Das gilt auch für beobachtete Computer.",
  "✎ Изменить": "✎ Bearbeiten",
- "Клавиатура Deck AI вместо клавиатуры Steam": "Deck-AI-Tastatur statt Steam-Tastatur",
- "Стереть": "Löschen",
- "Заглавные": "Großbuchstaben",
- "Скрыть клавиатуру": "Tastatur ausblenden",
- "Символы": "Zeichen",
  "Раскладка": "Tastaturlayout",
- "Нет ответа от Deck AI. Повторите действие.": "Keine Antwort von Deck AI. Bitte wiederholen."
+ "Нет ответа от Deck AI. Повторите действие.": "Keine Antwort von Deck AI. Bitte wiederholen.",
+ "Клавиатура Steam теряет нажатия. Подробности: Инструменты → Самопроверка.": "Die Steam-Tastatur verliert Eingaben. Siehe Werkzeuge → Selbsttest.",
+ "Клавиатура Steam теряет нажатия": "Die Steam-Tastatur verliert Eingaben",
+ "Клавиатура Steam: сбоев не замечено": "Steam-Tastatur: keine Fehler bemerkt",
+ "Нажатий: {0}, не засчитано: {1}": "Eingaben: {0}, nicht erkannt: {1}",
+ "Что помогает: перезагрузить Steam Deck, обновить SteamOS, диктовать голосом или подключить физическую клавиатуру.": "Hilft: Steam Deck neu starten, SteamOS aktualisieren, diktieren oder eine Tastatur anschließen.",
+ "Считать заново": "Zählung zurücksetzen"
 }

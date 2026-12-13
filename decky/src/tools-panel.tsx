@@ -1,3 +1,4 @@
+import {readStats,faulty,statsKey} from './keyboard-watch';
 import {useEffect,useRef,useState,type ReactNode} from 'react';
 import {callable} from '@decky/api';
 import {ConfirmModal,Dropdown,Focusable,TextField,showModal} from '@decky/ui';
@@ -43,6 +44,15 @@ export type ToolsContext={
 export function loadRecovery(){return runTool<Recovery>(toolCall,toolPoll,'after_update');}
 const games=new Map<number,Game>();
 
+function KeyboardCheck(){
+ const [stats,setStats]=useState(()=>readStats(localStorage.getItem(statsKey)));
+ const bad=faulty(stats);
+ return <Card><span className={'dai-check '+(bad?'bad':'ok')}>{bad?'!':'✓'} {bad?t('Клавиатура Steam теряет нажатия'):t('Клавиатура Steam: сбоев не замечено')}</span>
+  <span>{t('Нажатий: {0}, не засчитано: {1}',stats.presses,stats.lost)}</span>
+  {bad&&<span>{t('Что помогает: перезагрузить Steam Deck, обновить SteamOS, диктовать голосом или подключить физическую клавиатуру.')}</span>}
+  {stats.presses>0&&<Action onClick={()=>{localStorage.removeItem(statsKey);setStats({presses:0,lost:0});}}>{t('Считать заново')}</Action>}
+ </Card>;
+}
 function useTask(){
  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[done,setDone]=useState('');
  const alive=useRef(true),lock=useRef(false);
@@ -111,6 +121,7 @@ function CheckScreen({readOnly,recovery,setRecovery}:ToolsContext){
   {!!recovery?.missing.length&&<Card><strong>{systemText(recovery.message)}</strong><span>{systemText(recovery.action)}</span></Card>}
   {recovery?.can_restore&&<Action primary disabled={task.busy||readOnly} onClick={restore}>{t('Восстановить плагины')}</Action>}
   {task.status}
+  <KeyboardCheck/>
   {checks?.map((item,i)=><Card key={item.id+i}><span className={'dai-check '+(item.status==='ok'?'ok':'bad')}>{item.status==='ok'?'✓':item.status==='warn'?'!':'✗'} {systemText(item.message)}</span>{item.action&&<span className="dai-muted">{systemText(item.action)}</span>}</Card>)}
   <Action disabled={task.busy} onClick={check}>{t('Проверить ещё раз')}</Action>
  </>;

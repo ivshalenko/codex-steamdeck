@@ -61,9 +61,6 @@ const work2=[{role:'user',id:'u1',text:'Отметь победу над бос�
  ...[1,2,3,4,5,6].map(n=>({role:'tool',id:'t'+n,text:'$ ls ~/.local/share/Steam/steamapps/common\n[код 0]\n/home/deck/.local/share/Steam/steamapps/common/Game '+n})),
  {role:'assistant',id:'a1',text:'Исправил **четвёртый слот Silksong**. Награда **«Жемчужина глубин»** уже в инвентаре.\n\nСделал резервную копию. Загрузите четвёртый слот.'}];
 shots.push(['20-chat-commands',{storage:done,messages:work2}]);
-const openKeys=async page=>{await page.evaluate(()=>document.querySelector('.dai-draft-box').click());};
-const typeKeys=text=>async page=>{for(const letter of text){await page.evaluate(letter=>{const node=[...document.querySelectorAll('.dai-key')].find(k=>letter===' '?k.dataset.key==='space':k.dataset.key.toLowerCase()===letter);node.click();},letter);}};
-shots.push(['22-keyboard',{storage:done,fullscreen:true,viewport:wide,steps:[openKeys,typeKeys('привет как дела')]}],['23-keyboard-symbols',{storage:done,fullscreen:true,viewport:wide,steps:[openKeys,click('?123')]}]);
 const browser=await puppeteer.launch({executablePath:process.env.CHROME||'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true,userDataDir:join(work,'profile'),args:['--allow-file-access-from-files']});
 let failed=0;
 try{
