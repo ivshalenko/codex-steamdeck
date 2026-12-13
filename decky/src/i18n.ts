@@ -897,6 +897,7 @@ export const english:Readonly<Record<string,string>> = {
  "Кнопки, которые сразу отправляют готовую фразу. Кнопка ☆ в чате добавляет сюда текст из поля сообщения.": "Buttons that send a ready phrase immediately. The ☆ button in chat adds the message field text here.",
  "Выгружает модели распознавания речи, чтобы освободить память для игры. При следующей диктовке они загрузятся снова.": "Unloads the speech models to free memory for your game. They load again the next time you dictate.",
  "Подтверждать всё?": "Approve everything?",
+ "Нет ответа от Deck AI. Повторите действие.": "No answer from Deck AI. Try the action again.",
  "Клавиатура Deck AI вместо клавиатуры Steam": "Deck AI keyboard instead of the Steam keyboard",
  "Стереть": "Delete",
  "Заглавные": "Capitals",

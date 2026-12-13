@@ -98,7 +98,7 @@ export function RepairPanel({ copy }: { copy: (value: string) => void }) {
     <p role="status">{action?.state === "pending" ? t("Ожидаю подтверждение.") : action ? t("Сверяю параметры со Steam…") :
      current.state === "applied" && current.launchResult ? t("Параметры сброшены. Результат запуска отмечен.") : systemText(status[current.state])}</p>
     {current.detail && <p className="dai-muted">{systemText(current.detail)}</p>}
-    <Focusable className="dai-repair-actions" flow-children="horizontal">
+    <Focusable className="dai-repair-actions" flow-children="row">
      <DialogButton className="dai-button" disabled={busy || !!action} onClick={() => send("recheck")}>{t("Повторить проверку")}</DialogButton>
      <DialogButton className="dai-button" onClick={() => copy([
       `${current.name} · Steam App ID ${current.appId}`,
@@ -116,7 +116,7 @@ export function RepairPanel({ copy }: { copy: (value: string) => void }) {
      <p>{t("Пользовательские параметры запуска пусты. По этой проверке исправление не требуется.")}</p>}
     {action?.state === "pending" && <div className="dai-repair-confirm">
      <p>{action.kind === "reset" ? t("Временно сбросить параметры запуска этой игры?") : t("Вернуть исходные параметры запуска этой игры?")}</p>
-     <Focusable className="dai-repair-actions" flow-children="horizontal">
+     <Focusable className="dai-repair-actions" flow-children="row">
       <DialogButton className="dai-button dai-primary" disabled={busy || current.readOnly}
        onClick={() => send("decide", { actionId: action.id, decision: true })}>{t("Подтвердить")}</DialogButton>
       <DialogButton className="dai-button" disabled={busy}
@@ -132,7 +132,7 @@ export function RepairPanel({ copy }: { copy: (value: string) => void }) {
       onClick={() => Navigation.Navigate("/library/app/" + current.appId)}>{t("Открыть игру в библиотеке")}</DialogButton>
      {current.launchResult ? <p>{current.launchResult === "started" ? t("Отмечено: игра запустилась.") : t("Отмечено: игра не запустилась.")}</p> : <>
       <p>{t("Игра запустилась после сброса?")}</p>
-      <Focusable className="dai-repair-actions" flow-children="horizontal">
+      <Focusable className="dai-repair-actions" flow-children="row">
        <DialogButton className="dai-button" disabled={busy} onClick={() => send("result", { result: "started" })}>{t("Запустилась")}</DialogButton>
        <DialogButton className="dai-button" disabled={busy} onClick={() => send("result", { result: "failed" })}>{t("Не запустилась")}</DialogButton>
       </Focusable>

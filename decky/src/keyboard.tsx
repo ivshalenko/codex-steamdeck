@@ -49,13 +49,13 @@ export function DeckKeyboard({text,edit,onSend,onClose,canSend}:Props){
  const set=rows[layout];
  return <Focusable ref={root} className="dai-keyboard" onCancelButton={pad(onClose)} onSecondaryButton={pad(backspace)} onOptionsButton={pad(space)}
    onSecondaryActionDescription={t("Стереть")} onOptionsActionDescription={t("Пробел")}>
-  {set.map((row,n)=><Focusable key={layout+n} className="dai-key-row" flow-children="horizontal">
+  {set.map((row,n)=><Focusable key={layout+n} className="dai-key-row" flow-children="row">
    {n===2&&layout!=="symbols"&&key("shift","⇧",()=>setShift(!upper),"wide"+(upper?" on":""),t("Заглавные"))}
    {row.map(value=>key(value,upper?capital(value):value,()=>type(value)))}
    {n===2&&(extraKeys[layout]||[]).map(value=>key(value,upper?capital(value):value,()=>type(value)))}
    {n===2&&key("erase","⌫",backspace,"wide",t("Стереть"))}
   </Focusable>)}
-  <Focusable className="dai-key-row" flow-children="horizontal">
+  <Focusable className="dai-key-row" flow-children="row">
    {key("hide","▾",onClose,"wide",t("Скрыть клавиатуру"))}
    {key("symbols",layout==="symbols"?"АБВ":"123",()=>setLayout(layout==="symbols"?letters:"symbols"),"wide",t("Символы"))}
    {key("language",letters.toUpperCase(),switchLanguage,"wide",t("Раскладка"))}

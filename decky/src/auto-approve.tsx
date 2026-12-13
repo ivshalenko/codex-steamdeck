@@ -20,7 +20,7 @@ export function AutoApprove({state,disabled,onToggle,apply}:{state:AutoState;dis
   <div className="dai-check-row"><GameCheckbox label={t("Подтверждать всё, включая удаление и форматирование")} checked={full} disabled={disabled} onChange={toggleFull}/></div>
   {state.autoApproveDefault&&<p className="dai-repair-error" role="alert">{t("«Подтверждать всё» включено по умолчанию: агент без вопросов может удалять игры, файлы и сохранения и форматировать накопители. Вернуть удалённое нельзя.")}</p>}
   <span className="dai-label">{t("Срок действия")}</span>
-  <Focusable className="dai-segmented" flow-children="horizontal">{timeLimits.map(value=><Action key={value} selected={minutes===value} disabled={disabled} onClick={()=>save(null,value)}>{value?t("{0} мин",value):t("Без срока")}</Action>)}</Focusable>
+  <Focusable className="dai-segmented" flow-children="row">{timeLimits.map(value=><Action key={value} selected={minutes===value} disabled={disabled} onClick={()=>save(null,value)}>{value?t("{0} мин",value):t("Без срока")}</Action>)}</Focusable>
   <Hint text={t("Агент сам выполняет команды, меняет файлы и ставит программы, в том числе на выбранном удалённом устройстве. Пароли и вопросы с ответом остаются за вами. Уже начатый ответ Claude снятие галочки не прерывает.")}/>
  </div>;
 }

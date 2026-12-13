@@ -9,7 +9,7 @@ import {LibraryPanel} from './library-panel';
 import {Icon} from './icons';
 import {BrandLogo,Handheld} from './brand';
 import css from "./style.css";
-import { appendAttachments, createDraftStore, createSnapshotReader, createViewGate, draftOwner } from "./drafts";
+import { appendAttachments, createDraftStore, createSnapshotReader, createViewGate, draftOwner, withTimeout } from "./drafts";
 import { chatFailures, queueCounts, queueStatus, sameChat, type QueueJob } from "./queue";
 import { speechLanguages } from "./speech-languages";
 import { parseQuickActions } from "./quick";
@@ -99,7 +99,7 @@ const drafts=createDraftStore(localStorage);
 const viewGate=createViewGate();
 const readPolledSnapshot=createSnapshotReader(snapshot);
 function Segmented({label,value,options,onChange}:{label:string;value:string;options:readonly {id:string;name:string}[];onChange:(id:string)=>void}){
- return <div className="dai-field"><span className="dai-label">{label}</span><Focusable className="dai-segmented" flow-children="horizontal">{options.map(option=><Action key={option.id} selected={value===option.id} onClick={()=>onChange(option.id)}>{t(option.name)}</Action>)}</Focusable></div>;
+ return <div className="dai-field"><span className="dai-label">{label}</span><Focusable className="dai-segmented" flow-children="row">{options.map(option=><Action key={option.id} selected={value===option.id} onClick={()=>onChange(option.id)}>{t(option.name)}</Action>)}</Focusable></div>;
 }
 function MessageAttachments({items}:{items:Attachment[]}){
  return <div className="dai-message-attachments">{items.map(item=><div className="dai-message-attachment" key={item.id}>
@@ -366,7 +366,7 @@ function Panel({fullscreen=false,initialTab="chat"}:{fullscreen?:boolean;initial
   if(owner===draftId.current){pendingAuto.current=null;countdownDraft.current=null;setCountdown(null);}
   drafts.write(owner,value);
  };
- const run=async(work:()=>Promise<void>)=>{if(actionLock.current||!viewGate.begin())return;actionLock.current=true;setBusy(true);setError("");setNotice("");try{await work();}catch(e){setError(String(e));}finally{actionLock.current=false;viewGate.end();setBusy(false);}};
+ const run=async(work:()=>Promise<void>)=>{if(actionLock.current||!viewGate.begin())return;actionLock.current=true;setBusy(true);setError("");setNotice("");try{await withTimeout(work(),90000,t("Нет ответа от Deck AI. Повторите действие."));}catch(e){setError(String(e));}finally{actionLock.current=false;viewGate.end();setBusy(false);}};
  const model=data?.models.find(x=>x.id===data.model)||data?.models[0];
  const effort=data?.effort||model?.defaultEffort||model?.efforts[0]?.id||"";
  const tier=data?.tier||"default";
@@ -604,7 +604,7 @@ function Panel({fullscreen=false,initialTab="chat"}:{fullscreen?:boolean;initial
   const next=bumpers&&!busy?bumperTab<Tab>(button,fullscreen?tabOrder:["chat","history"],tab):null;
   if(next){event.stopPropagation();showTab(next);}
  };
- const tabBar=<Focusable className="dai-tabs" flow-children="horizontal" role="tablist" aria-label="Deck AI">
+ const tabBar=<Focusable className="dai-tabs" flow-children="row" role="tablist" aria-label="Deck AI">
    {([["chat",t("Чат"),<Icon name="chat"/>],["history",t("История"),<Icon name="history"/>],["repair",t("Ремонт"),<Icon name="game"/>],["settings",t("Настройки"),<Icon name="settings"/>]] as const).map(([id,label,icon])=><div key={id} role="tab" aria-selected={tab===id} className={"dai-tab "+(tab===id?"selected":"")}><Action disabled={busy} label={label} onClick={()=>{if((id==="settings"||id==="repair")&&!fullscreen)openFullscreen(id);else showTab(id);}}>{icon}<span>{label}</span></Action></div>)}
    {!fullscreen&&<div className="dai-tab dai-tab-expand"><Action disabled={busy} onClick={()=>openFullscreen(tab)} label={t("На весь экран")}><Icon name="expand"/></Action></div>}
   </Focusable>;
@@ -616,7 +616,7 @@ function Panel({fullscreen=false,initialTab="chat"}:{fullscreen?:boolean;initial
   else if(mediaOpen){event.stopPropagation();setMediaOpen(false);}
   else if(fullscreen){event.stopPropagation();closeFullscreen();}
  }}><style>{css}</style><span ref={touchAnchor} hidden/>
-  {fullscreen&&<Focusable className="dai-full-header" flow-children="horizontal">
+  {fullscreen&&<Focusable className="dai-full-header" flow-children="row">
    <div className="dai-full-brand"><BrandLogo size={28}/><h1>Deck AI</h1></div>
    <Action onClick={()=>closeFullscreen()}><Icon name="collapse"/>{t("В панель")}</Action>
    <Action onClick={()=>closeFullscreen(false)}><Icon name="back"/>{t("К игре")}</Action>
@@ -676,7 +676,7 @@ function Panel({fullscreen=false,initialTab="chat"}:{fullscreen?:boolean;initial
     {data?.threadId&&draftOwner(data)!==data.threadId&&!draft&&!!drafts.read(data.threadId)&&
      <Action disabled={busy||recording||voiceProcessing} onClick={()=>{editDraft(drafts.read(data.threadId));setMoreOpen(false);}}>{t("Восстановить старый черновик")}</Action>}
     <Action onClick={()=>openTools("menu")}>{t("Инструменты")}</Action>
-    <h3>{t("Быстрые фразы")}</h3><Focusable className="dai-quick" flow-children="horizontal">{quickActions.map(([label,text])=><Action key={label} disabled={busy||disconnect||ro} onClick={()=>{setMoreOpen(false);quick(quickSource===null?t(text):text);}}>{quickSource===null?t(label):label}</Action>)}</Focusable>
+    <h3>{t("Быстрые фразы")}</h3><Focusable className="dai-quick" flow-children="row">{quickActions.map(([label,text])=><Action key={label} disabled={busy||disconnect||ro} onClick={()=>{setMoreOpen(false);quick(quickSource===null?t(text):text);}}>{quickSource===null?t(label):label}</Action>)}</Focusable>
     <h3>{t("Сценарии")}</h3>{scenarioButtons()}
     <h3>{t("Без подтверждений")}</h3><AutoApprove state={data||{}} disabled={!data||busy||ro} onToggle={toggleAutoApprove} apply={applyAuto}/>
    </div></GameScroll>:<>
@@ -687,7 +687,7 @@ function Panel({fullscreen=false,initialTab="chat"}:{fullscreen?:boolean;initial
      {(data?chatFailures(data.outbox,data.threadId,data.remoteHost||""):[]).map(x=><div className="dai-failed" key={x.id}><p>{systemText(x.error||t("Не удалось отправить"))}</p><Action disabled={busy} onClick={()=>void run(async()=>{await retry(x.id);accept(await snapshot());})}>{t("Повторить отправку")}</Action></div>)}
     </div></GameScroll>
     {showLatest&&<div className="dai-latest"><Action onClick={jumpToLatest}>{t("↓ К последнему сообщению")}</Action></div>}
-    {!!data?.approvals?.length&&<GameScroll className="dai-approvals" role="alert">{data.approvals.map(item=><div className="dai-approval" key={item.key}><strong>{t("Нужно подтверждение · ")}{item.title}</strong><span className="dai-muted">{systemText(item.summary)}</span><Focusable className="dai-compose-actions" flow-children="horizontal"><Action primary disabled={busy||ro} onClick={()=>decide(item,"accept")}>{confirmApproval===item.key?t("Нажмите ещё раз"):t("Разрешить")}</Action><Action disabled={busy||ro} onClick={()=>decide(item,"decline")}>{t("Отклонить")}</Action></Focusable></div>)}</GameScroll>}
+    {!!data?.approvals?.length&&<GameScroll className="dai-approvals" role="alert">{data.approvals.map(item=><div className="dai-approval" key={item.key}><strong>{t("Нужно подтверждение · ")}{item.title}</strong><span className="dai-muted">{systemText(item.summary)}</span><Focusable className="dai-compose-actions" flow-children="row"><Action primary disabled={busy||ro} onClick={()=>decide(item,"accept")}>{confirmApproval===item.key?t("Нажмите ещё раз"):t("Разрешить")}</Action><Action disabled={busy||ro} onClick={()=>decide(item,"decline")}>{t("Отклонить")}</Action></Focusable></div>)}</GameScroll>}
     <div className="dai-composer">
      {images.length>0&&<div className="dai-attachments">{images.map((image,i)=><Action key={image.path+":"+i} onClick={()=>setImages(old=>old.filter((_,n)=>n!==i))}>× {image.name}</Action>)}</div>}
      {(recording||voiceProcessing)&&<div className="dai-voice-preview" role="status" aria-live="polite"><span className="dai-record-dot" aria-hidden="true"/><div><strong>{recording?t("● Запись · распознанный текст"):t("Завершаю распознавание…")}</strong><span role="textbox" aria-label={t("Распознанная речь")} aria-readonly="true">{(data?.voiceId!==session.discardedVoice?data?.voiceText:"")||(["ru","en","ru-fast","en-fast"].includes(lang)?t("Здесь появится распознанная речь"):t("Записываю. Текст появится после «Стоп»."))}</span></div></div>}
@@ -699,7 +699,7 @@ function Panel({fullscreen=false,initialTab="chat"}:{fullscreen?:boolean;initial
       {keyboardOpen&&!recording&&!voiceProcessing&&<DeckKeyboard text={draft} edit={change=>editDraft(change(drafts.read(draftId.current)))} canSend={!busy&&!disconnect&&!ro&&!!draft.trim()} onSend={()=>{setKeyboardOpen(false);submit();}} onClose={()=>setKeyboardOpen(false)}/>}
      </>:
      <form style={{display:"contents"}} onSubmit={e=>{e.preventDefault();submit();}}><div className="dai-draft-field" ref={draftFieldRef} style={longDraft?{display:"none"}:undefined} onFocusCapture={()=>setTypingDraft(true)} onBlurCapture={()=>setTypingDraft(false)} key={draftOwner(data)||"new"} data-draft-owner={draftOwner(data)} onInputCapture={e=>{const target=e.target as HTMLInputElement;if(target.tagName==="INPUT")editDraft(target.value,e.currentTarget.dataset.draftOwner||"");}}><TextField disabled={recording||voiceProcessing} value={draft} placeholder={t("Спросить об игре…")} onChange={e=>editDraft(e.target.value,e.target.closest<HTMLElement>(".dai-draft-field")?.dataset.draftOwner??draftId.current)} onKeyDown={e=>{if((e.key==="Enter"||e.keyCode===13)&&!e.shiftKey&&!(e.nativeEvent as KeyboardEvent).isComposing){e.preventDefault();submit();}}}/></div></form>}
-     {!(ownKeyboard&&keyboardOpen)&&<Focusable className={"dai-compose-actions dai-compact-actions"+(recording?" recording":"")} flow-children="horizontal">
+     {!(ownKeyboard&&keyboardOpen)&&<Focusable className={"dai-compose-actions dai-compact-actions"+(recording?" recording":"")} flow-children="row">
       {recording?<Action onClick={cancelVoice}>{t("Отменить")}</Action>:<Action label={t("Ещё")} onClick={()=>{setMoreOpen(true);setMediaOpen(false);}}><Icon name="plus"/></Action>}
       <Action recording={recording||voiceProcessing} disabled={!data||voiceProcessing||busy} onClick={()=>void toggleVoice()}><Icon name="microphone"/>{recording?t("Готово"):t("Голос")}</Action>
       {data?.active&&data.provider==="codex"&&<Action disabled={busy} label={t("Остановить ответ")} onClick={()=>void run(async()=>{await stop();accept(await snapshot());})}><Icon name="stop"/></Action>}
@@ -751,7 +751,7 @@ function Panel({fullscreen=false,initialTab="chat"}:{fullscreen?:boolean;initial
    </section>
    <section className="dai-section dai-appearance"><h3>{t("Оформление")}</h3>
     <div className="dai-field"><span className="dai-label">{t("Цветовая тема")}</span>
-     <Focusable className="dai-swatches" flow-children="horizontal">{themes.map(theme=><DialogButton key={theme.id} className={"dai-button dai-swatch"+(appearance.theme===theme.id?" dai-selected":"")} aria-pressed={appearance.theme===theme.id} onClick={()=>setAppearanceChoice("theme",theme.id)}><span className="dai-swatch-dot" style={{background:theme.swatch}}/>{t(theme.name)}</DialogButton>)}</Focusable></div>
+     <Focusable className="dai-swatches" flow-children="row">{themes.map(theme=><DialogButton key={theme.id} className={"dai-button dai-swatch"+(appearance.theme===theme.id?" dai-selected":"")} aria-pressed={appearance.theme===theme.id} onClick={()=>setAppearanceChoice("theme",theme.id)}><span className="dai-swatch-dot" style={{background:theme.swatch}}/>{t(theme.name)}</DialogButton>)}</Focusable></div>
     <Segmented label={t("Сообщения")} value={appearance.bubbles} options={bubbleStyles} onChange={id=>setAppearanceChoice("bubbles",id)}/>
     <Segmented label={t("Плотность")} value={appearance.density} options={densities} onChange={id=>setAppearanceChoice("density",id)}/>
     <Segmented label={t("Компоновка")} value={appearance.layout} options={layouts} onChange={id=>setAppearanceChoice("layout",id)}/>
@@ -764,7 +764,7 @@ function Panel({fullscreen=false,initialTab="chat"}:{fullscreen?:boolean;initial
    </section>
    <section className="dai-section dai-custom-ai"><h3>{t("Свой облачный ИИ")}</h3>
     <Hint text={t("Подойдёт любой облачный сервис с OpenAI-совместимым API: OpenAI, Gemini, Groq, Mistral, DeepSeek, xAI, OpenRouter и другие. Выберите готовый адрес или укажите свой (только https). Локальные серверы не поддерживаются.")}/>
-    <Focusable className="dai-quick" flow-children="horizontal">{(data?.presets||[]).map(p=><Action key={p.url} onClick={()=>setCustom(old=>({...old,name:old.name||p.name.split(" · ")[0],url:p.url}))}>{p.name}</Action>)}</Focusable>
+    <Focusable className="dai-quick" flow-children="row">{(data?.presets||[]).map(p=><Action key={p.url} onClick={()=>setCustom(old=>({...old,name:old.name||p.name.split(" · ")[0],url:p.url}))}>{p.name}</Action>)}</Focusable>
     <TextField value={custom.name} placeholder={t("Название (например, Groq)")} onChange={e=>setCustom({...custom,name:e.target.value})}/>
     <TextField value={custom.url} placeholder={t("Адрес API, например https://api.groq.com/openai/v1")} onChange={e=>setCustom({...custom,url:e.target.value})}/>
     <TextField value={custom.models} placeholder={t("Модели через запятую (необязательно)")} onChange={e=>setCustom({...custom,models:e.target.value})}/>
@@ -777,14 +777,14 @@ function Panel({fullscreen=false,initialTab="chat"}:{fullscreen?:boolean;initial
      {physicalKeyboard.restartRequired&&<p className="dai-notice" role="status">{t("Сохранено. Для применения выйдите в Desktop Mode и вернитесь в Gaming Mode. Сначала сохраните игру.")}</p>}
      {physicalKeyboard.enabled&&!physicalKeyboard.sessionActive&&<p className="dai-muted">{t("EN/RU включатся при следующем входе в Gaming Mode.")}</p>}
      {physicalKeyboard.active&&<p className="dai-muted">{t("EN/RU работают. Переключение: Alt+Shift.")}</p>}
-     <Focusable className="dai-quick" flow-children="horizontal"><Action disabled={busy||ro||physicalKeyboard.enabled||physicalKeyboard.conflict} onClick={()=>void run(async()=>setPhysicalKeyboard(await configureKeyboard(true)))}>{t("Включить EN/RU")}</Action><Action disabled={busy||ro||!physicalKeyboard.enabled} onClick={()=>void run(async()=>setPhysicalKeyboard(await configureKeyboard(false)))}>{t("Вернуть раскладку SteamOS")}</Action></Focusable>
+     <Focusable className="dai-quick" flow-children="row"><Action disabled={busy||ro||physicalKeyboard.enabled||physicalKeyboard.conflict} onClick={()=>void run(async()=>setPhysicalKeyboard(await configureKeyboard(true)))}>{t("Включить EN/RU")}</Action><Action disabled={busy||ro||!physicalKeyboard.enabled} onClick={()=>void run(async()=>setPhysicalKeyboard(await configureKeyboard(false)))}>{t("Вернуть раскладку SteamOS")}</Action></Focusable>
      {physicalKeyboard.conflict&&<p className="dai-notice">{t("Файл настройки изменён отдельно. Deck AI сохранил ваши изменения.")}</p>}
     </>:<p className="dai-muted">{t("Системная настройка доступна на SteamOS с Gaming Mode.")}</p>}
    </section>
    <section className="dai-section dai-text-settings"><h3>{t("Интерфейс и голос")}</h3>
    <Choice label={t("Язык интерфейса")} value={uiLanguage} options={uiLanguages.map(([data,label])=>({data,label}))} onChange={value=>void run(()=>changeLanguage(value as UILanguage))}/>
    <Hint text={t("Язык меню не меняет текст ваших разговоров и язык диктовки.")}/><div className="dai-personal-fields"><div className="dai-field"><span className="dai-label">{t("Масштаб чата и кнопок")}</span>
-    <Focusable className="dai-scale-controls" flow-children="horizontal">
+    <Focusable className="dai-scale-controls" flow-children="row">
      <Action disabled={textScale<=.7} onClick={()=>setTextScale(textScale-.1)}>{t("А−")}</Action>
      <span className="dai-scale-value" aria-live="polite">{Math.round(textScale*100)}%</span>
      <Action disabled={textScale>=1.5} onClick={()=>setTextScale(textScale+.1)}>{t("А+")}</Action>
