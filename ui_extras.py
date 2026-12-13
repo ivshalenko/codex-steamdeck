@@ -3,9 +3,10 @@ import json
 import weakref
 import ast
 import re
+import threading
 from decky.runtime_paths import resolve_state_dir
 from pathlib import Path
-from gi.repository import Gtk, Gdk
+from gi.repository import Gtk, Gdk, GLib
 
 STATE=resolve_state_dir()/'language'
 EN={
@@ -54,6 +55,18 @@ EN['Нет ожидающих сообщений']='No pending messages'
 EN['Только что']='Just now'
 
 EN.update({'Обновления Deck AI':'Deck AI updates','Проверка обновлений недоступна':'Update checks are unavailable','Доступно обновление Deck AI':'Deck AI update available','Deck AI обновляется. Черновик сохранён.':'Deck AI is updating. Your draft is saved.'})
+
+EN.update({
+'Добро пожаловать в Deck AI':'Welcome to Deck AI','Вход в ИИ-сервис':'Sign in to an AI service','Выберите сервис. Вход откроется в браузере.':'Choose a service. Sign-in opens in your browser.',
+'Другой облачный ИИ (по ключу)':'Another cloud AI (API key)','Пропустить':'Skip','Готово':'Done','Сменить аккаунт':'Switch account','Ввести ключ':'Enter a key','Отменить вход':'Cancel sign-in',
+'Код со страницы входа':'Code from the sign-in page','Отправить код':'Send code','Открыть страницу входа':'Open the sign-in page','Копировать ссылку':'Copy link','Код входа':'Sign-in code',
+'Проверяю вход…':'Checking your sign-in…','Открываю вход…':'Opening sign-in…','Не удалось проверить вход.':'Could not check sign-in.','Войти через браузер':'Sign in with the browser',
+'Codex на другом компьютере: вход выполняется для него.':'Codex on another computer: the sign-in applies to that computer.','Войти в аккаунт':'Sign in',
+'Войти в ИИ-сервис через браузер…':'Sign in to an AI service in the browser…','Обновить список устройств из SSH-конфигурации':'Refresh devices from SSH configuration','Обновить список моделей':'Refresh model list',
+'Claude Code не установлен. Нажмите «Настроить Claude Code».':'Claude Code is not installed. Press “Set up Claude Code”.',
+'Подтверждать всё, включая удаление и форматирование':'Approve everything, including deleting and formatting','Подтверждение всего включено':'Approve everything is on','«Подтверждать всё» включено по умолчанию: агент без вопросов может удалять игры, файлы и сохранения и форматировать накопители. Вернуть удалённое нельзя. Выключить можно в меню.':'“Approve everything” is on by default: the agent can delete games, files and saves and format drives without asking. What is deleted cannot be recovered. You can turn it off in the menu.','Подтверждать всё без вопросов?':'Approve everything without asking?',
+'Агент сможет удалять игры и файлы и форматировать накопители без вопросов. Сохранения можно потерять безвозвратно.':'The agent will be able to delete games and files and format drives without asking. Saves can be lost for good.',
+'Срок автоодобрения':'Auto-approve time limit','Без ограничения':'No limit','30 минут':'30 minutes','1 час':'1 hour','4 часа':'4 hours'})
 
 class Translator:
     def __init__(self):
@@ -369,3 +382,203 @@ class ScrollablePicker(CompactPicker):
             value=button.get_allocation().y-adjustment.get_page_size()/2
             adjustment.set_value(max(adjustment.get_lower(),min(adjustment.get_upper()-adjustment.get_page_size(),value)))
         return False
+
+
+SIGNIN_SERVICES=[('codex','Codex · ChatGPT'),('claude','Claude Code'),('openrouter','DeepSeek · OpenRouter'),
+                 ('tokenharbor','DeepSeek · TokenHarbor'),('custom','Другой облачный ИИ (по ключу)')]
+BROWSER_SERVICES=('codex','claude','openrouter')
+# Any of these means Deck AI has been used here before.
+FIRST_RUN_TRACES=('first-run-done','thread-id','provider-chats.json','empty-chats.json','remote-host','draft.txt')
+
+
+def first_run_needed(state_dir):
+    return not any((Path(state_dir)/name).exists() for name in FIRST_RUN_TRACES)
+
+
+def mark_first_run(state_dir):
+    Path(state_dir).mkdir(parents=True,exist_ok=True,mode=0o700)
+    (Path(state_dir)/'first-run-done').touch(mode=0o600)
+
+
+def signin_view(entry,language='en'):
+    """What the sign-in window offers for one SignIn status entry.
+
+    primary/secondary: None, 'start', 'switch', 'key', 'refresh' or 'done'."""
+    code='ru' if language=='ru' else 'en'
+    action=entry.get('action') or {}
+    ident=entry.get('id','')
+    pending=entry.get('state','idle')!='idle'
+    signed=entry.get('signedIn') is True and not pending
+    view={'status':(entry.get('message') or {}).get(code,''),'primary':None,'label':'','secondary':None,
+          'pending':pending,'signed':signed,'code':pending and bool(entry.get('acceptsCode')),
+          'url':entry.get('url','') if pending else '','userCode':entry.get('userCode','') if pending else ''}
+    if signed:
+        view.update(primary='done',secondary='switch' if ident in BROWSER_SERVICES else 'key')
+    elif not pending:
+        kind=action.get('id','')
+        view['primary']={'install':'start','sign_in':'start','add_key':'key','add_connection':'key','':None}.get(kind,'refresh')
+        view['label']=action.get(code,'')
+        if ident=='openrouter' and view['primary']=='start':view['secondary']='key'
+    return view
+
+
+class SignInWindow:
+    """Choose a service, press one button, sign in in the browser.
+
+    SignIn calls can take seconds, so they all run off the GTK thread."""
+    def __init__(self,dialog,content,signer,on_signed_in,on_key,on_remote,on_closed,
+                 service='codex',console=False,first_run=False,remote_host=''):
+        self.dialog,self.signer=dialog,signer
+        self.on_signed_in,self.on_key,self.on_remote,self.on_closed=on_signed_in,on_key,on_remote,on_closed
+        self.console,self.remote_host=console,remote_host
+        self.closed=False;self.timer=None;self.generation=0;self.view={};self.notified=set();self.flows=set();self.url=''
+        if service not in dict(SIGNIN_SERVICES):service='custom' if service.startswith('custom') else 'codex'
+        self.service=service
+        def label(text='',style=None):
+            widget=Gtk.Label(label=translator.text(text) if text else '',xalign=0)
+            widget.set_line_wrap(True);widget.set_max_width_chars(60);widget.set_width_chars(1)
+            if style:widget.get_style_context().add_class(style)
+            content.pack_start(widget,False,False,0);return widget
+        def button(callback,parent=content,text='',style=None):
+            widget=Gtk.Button(label=translator.text(text) if text else '')
+            if style:widget.get_style_context().add_class(style)
+            widget.connect('clicked',callback);parent.pack_start(widget,False,False,0);return widget
+        label('Выберите сервис. Вход откроется в браузере.')
+        self.choices=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=2)
+        content.pack_start(self.choices,False,False,0);group=None
+        for ident,title in SIGNIN_SERVICES:
+            choice=Gtk.RadioButton.new_with_label_from_widget(group,translator.text(title));group=group or choice
+            choice.get_style_context().add_class('signin-choice')
+            if ident==service:choice.set_active(True)
+            choice.connect('toggled',self.choose,ident);self.choices.pack_start(choice,False,False,0)
+        row=Gtk.Box(spacing=8);content.pack_start(row,False,False,0)
+        self.spinner=Gtk.Spinner();row.pack_start(self.spinner,False,False,0)
+        self.status=Gtk.Label(xalign=0);self.status.set_line_wrap(True);self.status.set_max_width_chars(55);self.status.set_width_chars(1)
+        row.pack_start(self.status,True,True,0)
+        self.user_code=label(style='signin-code');self.user_code.set_selectable(True)
+        self.primary=button(lambda *_:self.act(self.view.get('primary')),style='signin-primary')
+        self.secondary=button(lambda *_:self.act(self.view.get('secondary')))
+        self.code_row=Gtk.Box(spacing=6);content.pack_start(self.code_row,False,False,0)
+        self.code=Gtk.Entry();self.code.set_placeholder_text(translator.text('Код со страницы входа'))
+        self.code.connect('activate',self.send_code);self.code_row.pack_start(self.code,True,True,0)
+        button(self.send_code,self.code_row,'Отправить код')
+        self.link_row=Gtk.Box(spacing=6);content.pack_start(self.link_row,False,False,0)
+        button(self.open_link,self.link_row,'Открыть страницу входа')
+        button(self.copy_link,self.link_row,'Копировать ссылку')
+        self.cancel=button(self.cancel_flow,text='Отменить вход')
+        dialog.add_button(translator.text('Пропустить' if first_run else 'Закрыть'),Gtk.ResponseType.CLOSE)
+        dialog.connect('response',lambda *_:self.close())
+        dialog.connect('destroy',lambda *_:self.close())
+        dialog.show_all()
+        self.clear();self.refresh()
+
+    def clear(self):
+        self.view={};self.status.set_text(translator.text('Проверяю вход…'));self.choices.set_sensitive(True)
+        for widget in (self.primary,self.secondary,self.user_code,self.code_row,self.link_row,self.cancel):widget.hide()
+
+    def choose(self,choice,ident):
+        if not choice.get_active() or ident==self.service:return
+        self.service=ident;self.console=False;self.generation+=1;self.clear();self.refresh()
+
+    def run(self,call):
+        ident,generation=self.service,self.generation
+        def worker():
+            entry,error=None,''
+            try:entry=call(ident)
+            except Exception as exc:
+                error=str(exc) if type(exc).__name__=='SignInError' else 'Не удалось проверить вход.'
+            # Closing may have overtaken a slow start: never leave a flow behind.
+            if self.closed and entry and entry.get('state','idle')!='idle':self.signer.cancel(ident)
+            GLib.idle_add(self.apply,generation,ident,entry,error)
+        threading.Thread(target=worker,daemon=True).start()
+
+    def refresh(self):
+        self.timer=None
+        if self.closed:return False
+        if self.service=='codex' and self.remote_host:
+            self.apply(self.generation,'codex',{'id':'codex','signedIn':False,'state':'idle',
+                'action':{'id':'sign_in','ru':'Войти через браузер','en':'Sign in with the browser'},
+                'message':{'ru':'Codex на другом компьютере: вход выполняется для него.','en':'Codex on another computer: the sign-in applies to that computer.'}},'')
+        else:self.run(self.signer.service)
+        return False
+
+    def stop_timer(self):
+        if self.timer:GLib.source_remove(self.timer);self.timer=None
+
+    def apply(self,generation,ident,entry,error):
+        if self.closed or generation!=self.generation:return False
+        self.stop_timer();self.spinner.stop();self.primary.set_sensitive(True)
+        if entry is None:
+            self.status.set_text(translator.text(error));self.choices.set_sensitive(True)
+            self.view={'primary':'refresh'};self.primary.set_label(translator.text('Проверить снова'));self.primary.show()
+            return False
+        view=self.view=signin_view(entry,translator.language)
+        self.status.set_text(view['status'])
+        names={'done':'Готово','switch':'Сменить аккаунт','key':'Ввести ключ'}
+        for widget,kind in ((self.primary,view['primary']),(self.secondary,view['secondary'])):
+            if kind:widget.set_label(translator.text(names[kind]) if kind in names else view['label']);widget.show()
+            else:widget.hide()
+        self.user_code.set_text(translator.text('Код входа')+': '+view['userCode'] if view['userCode'] else '')
+        self.user_code.set_visible(bool(view['userCode']))
+        self.code_row.set_visible(view['code']);self.link_row.set_visible(bool(view['url']));self.cancel.set_visible(view['pending'])
+        self.choices.set_sensitive(not view['pending'])
+        if view['pending']:
+            self.flows.add(ident);self.url=view['url'];self.spinner.start()
+            self.timer=GLib.timeout_add(1000,self.refresh)
+        elif view['signed'] and ident in self.flows:
+            self.flows.discard(ident);self.notify(ident,True)
+        return False
+
+    def notify(self,ident,fresh):
+        if ident not in self.notified:self.notified.add(ident);self.on_signed_in(ident,fresh)
+
+    def act(self,kind):
+        ident=self.service
+        if kind=='done':
+            self.notify(ident,False);self.close()
+        elif kind=='key':
+            self.close();self.on_key(ident)
+        elif kind in ('start','switch'):
+            if ident=='codex' and self.remote_host:self.close();self.on_remote();return
+            self.stop_timer();self.generation+=1;self.notified.discard(ident);self.flows.add(ident)
+            self.status.set_text(translator.text('Открываю вход…'));self.spinner.start()
+            self.primary.set_sensitive(False);self.secondary.hide();self.choices.set_sensitive(False)
+            console=self.console
+            self.run(lambda service:self.signer.start(service,console=console,switch_account=kind=='switch'))
+        elif kind=='refresh':
+            self.generation+=1;self.clear();self.refresh()
+
+    def send_code(self,*_):
+        code=self.code.get_text();self.code.set_text('')
+        self.stop_timer();self.generation+=1
+        def submit(_):
+            try:return self.signer.submit_code(code)
+            except Exception as exc:
+                if type(exc).__name__!='SignInError':raise
+                entry=self.signer.service('claude');entry['message']={'ru':str(exc),'en':'Could not use that code. Copy it in full or start again.'}
+                return entry
+        self.run(submit)
+
+    def open_link(self,*_):
+        import signin
+        signin.open_in_browser(self.url)
+
+    def copy_link(self,*_):
+        clipboard=Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD);clipboard.set_text(self.url,-1);clipboard.store()
+
+    def cancel_flow(self,*_):
+        self.stop_timer();self.generation+=1;self.flows.discard(self.service);self.cancel.hide()
+        def cancel(ident):
+            self.signer.cancel(ident);return self.signer.service(ident)
+        self.run(cancel)
+
+    def close(self):
+        if self.closed:return
+        self.closed=True;self.stop_timer()
+        pending=self.service if self.view.get('pending') or self.service in self.flows else None
+        def finish():
+            try:
+                if pending:self.signer.cancel(pending)
+            finally:self.on_closed()
+        threading.Thread(target=finish,daemon=True).start()
+        self.dialog.destroy()

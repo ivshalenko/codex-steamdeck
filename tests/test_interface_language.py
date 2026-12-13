@@ -17,10 +17,13 @@ class InterfaceLanguageTests(unittest.TestCase):
    self.assertEqual(bridge.interface_language(),'en')
    self.assertEqual((root/'voice-language').read_text(),'ru')
    self.assertEqual((root/'history.json').read_text(),'Русский диалог')
-   for invalid in ('de','../../bad',None,False):
+   for invalid in ('xx','../../bad',None,False):
     with self.assertRaises(ValueError):bridge.set_interface_language(invalid)
    self.assertEqual(bridge.interface_language(),'en')
    bridge.set_interface_language('ru');self.assertEqual(bridge.interface_language(),'ru')
+   for language in ('uk','de','es','fr','pt','zh'):
+    bridge.set_interface_language(language);self.assertEqual(bridge.interface_language(),language)
+   (root/'language').write_text('ja\n');self.assertEqual(bridge.interface_language(),'en')
 
  def test_cached_or_failed_snapshot_uses_the_current_language(self):
   with tempfile.TemporaryDirectory() as folder,patch.object(bridge,'STATE',Path(folder)),patch.object(bridge,'_safe_snapshot',return_value={'ready':False,'uiLanguage':'ru'}):

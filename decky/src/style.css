@@ -114,7 +114,7 @@
 
 /* Settings use four aligned cards: service and connection, then personal
    preferences and account. Card rows share their height rather than drifting. */
-.dai-fullscreen .dai-settings-grid{grid-template-areas:"updates updates" "library library" "model connection" "personal account";gap:12px;align-items:stretch;width:100%}
+.dai-fullscreen .dai-settings-grid{grid-template-areas:"signin signin" "approve controls" "updates updates" "library library" "model connection" "personal account";gap:12px;align-items:stretch;width:100%}
 .dai-fullscreen .dai-settings-column{display:contents}
 .dai-fullscreen .dai-model-settings{grid-area:model}
 .dai-fullscreen .dai-connection-settings{grid-area:connection}
@@ -134,7 +134,7 @@
 .dai-fullscreen .dai-account-actions{margin-top:auto}
 .dai-fullscreen .dai-field>button[role=combobox]{background:#223243!important;border-radius:4px!important}
 .dai-fullscreen .dai-settings input.DialogInput{background:#223243!important;border-radius:4px!important}
-@media(max-width:650px){.dai-fullscreen .dai-settings-grid{grid-template-columns:minmax(0,1fr);grid-template-areas:"updates" "library" "model" "connection" "personal" "account"}.dai-fullscreen .dai-personal-fields{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:650px){.dai-fullscreen .dai-settings-grid{grid-template-columns:minmax(0,1fr);grid-template-areas:"signin" "approve" "controls" "updates" "library" "model" "connection" "personal" "account"}.dai-fullscreen .dai-personal-fields{grid-template-columns:minmax(0,1fr)}}
 
 /* Fill Decky's actual content slot, including after reopening or resizing.
    Its generated wrappers otherwise add 16px padding and a viewport clamp. */
@@ -305,3 +305,92 @@ div:has(> .dai-root:not(.dai-fullscreen)){display:flex!important;flex-direction:
 .dai-icon{display:inline-block;flex-shrink:0;vertical-align:-.15em}.dai-root .dai-button .dai-icon{width:14px;height:14px}.dai-full-brand>.dai-brand-logo{margin-right:2px}.dai-handheld{display:block;width:176px;max-width:82%;height:74px;object-fit:contain;margin:0 auto 10px}.dai-fullscreen .dai-handheld{width:220px;height:92px}.dai-fullscreen .dai-full-brand{min-width:0}.dai-root[data-theme=light] .dai-handheld{filter:drop-shadow(0 2px 2px #718ba144)}
 
 .dai-fullscreen .dai-library-art{grid-area:library}
+
+/* Narrow panel: one header row, the conversation takes the rest. */
+.dai-root:not(.dai-fullscreen){gap:4px;padding-top:12px}
+.dai-root:not(.dai-fullscreen) .dai-tab:not(.selected):not(.dai-tab-expand){flex:.55}
+.dai-root:not(.dai-fullscreen) .dai-tab:not(.selected) .dai-button span{display:none}
+.dai-root:not(.dai-fullscreen) .dai-tab.selected{flex:1.6}
+.dai-root:not(.dai-fullscreen) .dai-tab.dai-tab-expand{flex:.55}
+.dai-root:not(.dai-fullscreen) .dai-status{min-height:14px;font-size:10px;line-height:1.2}
+.dai-auto{color:var(--t-working,#e4c56e);font-weight:650;white-space:nowrap}
+.dai-root:not(.dai-fullscreen) .dai-composer{padding:5px;gap:4px}
+.dai-root:not(.dai-fullscreen) .dai-compose-actions.dai-compact-actions>.dai-button.DialogButton{min-height:30px!important;flex:1.3}
+.dai-root:not(.dai-fullscreen) .dai-compact-actions>.dai-button.DialogButton:first-child:not(:only-child){flex:0 0 40px!important;width:40px!important}
+.dai-root:not(.dai-fullscreen) .dai-compact-actions.recording>.dai-button.DialogButton:first-child{flex:1 1 0!important;width:auto!important}
+.dai-root:not(.dai-fullscreen) .dai-message{padding:6px 8px;line-height:1.35}
+.dai-root:not(.dai-fullscreen) .dai-message-list,.dai-root:not(.dai-fullscreen) .dai-messages{gap:5px}
+.dai-draft-preview{max-height:88px;overflow-y:auto;white-space:pre-wrap;overflow-wrap:anywhere;font-size:calc(12px * var(--dai-text-scale,1));line-height:1.35;padding:6px 7px;border-radius:var(--dai-radius-sm,4px);background:var(--t-input,#243c50);grid-column:1/-1;flex-shrink:0}
+.dai-root:not(.dai-fullscreen) .dai-voice-preview>div>span{max-height:110px}
+.dai-more-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px;flex-shrink:0}
+.dai-more-grid>.dai-button{min-height:34px}
+
+/* Answer cards, first run and hints. */
+.dai-answer{display:flex;flex-direction:column;gap:6px;min-width:0}
+.dai-card{display:flex;flex-direction:column;gap:5px;min-width:0;padding:7px;border:1px solid var(--t-line,var(--dai-line));border-radius:var(--dai-radius-sm,4px)}
+.dai-root .dai-step>.dai-button.DialogButton{justify-content:flex-start;align-items:flex-start;text-align:left;gap:7px}
+.dai-step-text{min-width:0;flex:1;white-space:pre-wrap;overflow-wrap:anywhere}
+.dai-step[aria-checked=true] .dai-step-text{opacity:.6;text-decoration:line-through}
+.dai-code pre{margin:0;font-family:monospace;font-size:calc(11px * var(--dai-text-scale,1));line-height:1.4;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text}
+.dai-scenarios{flex-shrink:0;grid-column:1/-1}.dai-empty .dai-scenarios{margin-top:8px}
+.dai-hint{display:flex;flex-direction:column;gap:4px;align-items:flex-start}
+
+/* TV mode: larger controls for reading from a distance. The repeated class
+   outranks the compact control rules above. */
+.dai-root.dai-root.dai-root[data-tv=on] .dai-button.DialogButton{font-size:16px!important;min-height:40px!important;padding:6px 8px!important}
+.dai-root.dai-root.dai-root[data-tv=on] .dai-full-header>.dai-button.DialogButton{width:140px!important}
+.dai-root[data-tv=on] .dai-full-brand h1{font-size:24px}
+.dai-root[data-tv=on] .dai-full-brand span,.dai-root[data-tv=on] .dai-notice,.dai-root[data-tv=on] .dai-status{font-size:15px}
+.dai-root.dai-root[data-tv=on] input.DialogInput{font-size:16px!important;min-height:36px!important}
+
+/* High contrast replaces the colour theme's tokens. */
+.dai-root[data-theme][data-contrast=high]{--t-bg:#000;--t-card:#000;--t-input:#111;--t-btn:#1d1d1d;--t-accent:#ffe600;--t-accent-text:#000;--t-tab-on:#fff;--t-tab-on-text:#000;--t-user:#00294d;--t-assistant:#000;--t-text:#fff;--t-muted:#fff;--t-line:#fff;--t-focus-bg:#ffe600;--t-focus-text:#000;--t-focus-ring:#fff;--t-warn:#3d3000;--t-warn-line:#ffe600;--t-bad:#5c0000;--t-notice:#fff;--t-thumb:#fff}
+.dai-root[data-theme][data-contrast=high] .dai-button.DialogButton{border:1px solid #fff!important}
+.dai-root[data-theme][data-contrast=high] .dai-message{border:1px solid #fff}
+
+/* Tools. */
+.dai-tools{gap:6px;overflow-wrap:anywhere}.dai-root .dai-tools h3,.dai-root .dai-tools h4{margin:4px 0 0}
+.dai-tools .dai-card{flex-shrink:0;white-space:pre-wrap}
+.dai-root .dai-tools .dai-button.DialogButton{white-space:normal!important;height:auto!important}
+.dai-tools .dai-snippet{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
+.dai-storage-item{display:flex;flex-direction:column;gap:2px;flex-shrink:0}
+.dai-phone-url{user-select:text}.dai-phone-code{font-size:26px;font-weight:700;letter-spacing:4px}
+
+/* One status line, the only message area in the chat view. */
+.dai-status{min-width:0}.dai-status-text{flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;text-align:left}
+.dai-root .dai-status>.dai-button.DialogButton{display:flex;justify-content:flex-start;align-items:center;gap:6px;min-height:22px!important;padding:2px 4px!important;font-size:11px!important;background:transparent!important}
+.dai-root .dai-status>.dai-button.DialogButton.gpfocus,.dai-root .dai-status>.dai-button.DialogButton:focus{background:var(--t-focus-bg,#dce8f1)!important;color:var(--t-focus-text,#152638)!important}
+.dai-root:not(.dai-fullscreen) .dai-status{flex-shrink:0}
+
+/* Sign-in: one screen per step, one main button. */
+.dai-setup{display:flex;flex-direction:column;gap:10px;flex-shrink:0;min-width:0;padding:4px 2px;overflow-wrap:anywhere}
+.dai-root .dai-setup h3{margin:0;font-size:16px}
+.dai-setup>*{flex-shrink:0}
+.dai-step-count{color:var(--dai-muted);font-size:10px}
+.dai-root .dai-service .dai-button.DialogButton{flex-direction:column;align-items:flex-start;text-align:left;gap:2px!important;padding:8px 10px!important}
+.dai-service small{font-size:10px;opacity:.75;white-space:normal}
+.dai-setup-status{font-size:13px;line-height:1.45}
+.dai-setup-status.live::before{content:"";display:inline-block;width:7px;height:7px;margin-right:7px;border-radius:50%;background:var(--t-working,#e4c56e);animation:dai-pulse 1.4s ease-in-out infinite}
+.dai-setup-bottom{display:flex;gap:6px;margin-top:6px;border-top:1px solid var(--dai-line);padding-top:8px}
+.dai-fullscreen .dai-setup{width:100%;max-width:460px;margin:0 auto}
+
+/* Calm empty chat. */
+.dai-empty p{margin:0}
+
+/* Checkbox rows with long labels. */
+.dai-auto-settings{display:flex;flex-direction:column;gap:6px;flex-shrink:0}
+.dai-check-row{min-width:0}
+.dai-root .dai-check-row>.dai-game-check>.dai-button.DialogButton,.dai-root.dai-fullscreen .dai-check-row>.dai-game-check>.dai-button.DialogButton,.dai-root .dai-setup>.dai-game-check>.dai-button.DialogButton,.dai-root .dai-tools .dai-game-check>.dai-button.DialogButton,.dai-root.dai-fullscreen .dai-tools .dai-game-check>.dai-button.DialogButton{width:100%!important;justify-content:flex-start;text-align:left;white-space:normal!important;min-height:30px!important;padding:5px 8px!important;font-size:11px!important}
+.dai-root .dai-segmented>.dai-button.DialogButton{white-space:nowrap}
+.dai-root .dai-hint>.dai-button.DialogButton{width:24px!important;min-height:24px!important;border-radius:50%!important;padding:0!important;font-size:12px!important}
+.dai-tool-group{display:flex;flex-direction:column;gap:6px;flex-shrink:0}
+.dai-root .dai-tool-group h4{font-size:11px;color:var(--dai-muted);text-transform:uppercase;letter-spacing:.3px}
+.dai-licence{display:flex;justify-content:space-between;gap:8px;font-size:11px}.dai-licence>span:last-child{text-align:right;flex-shrink:1}
+
+/* One-hand mode: tabs and main actions move to the thumb of the chosen side. */
+.dai-root[data-hand=left] .dai-tabs,.dai-root[data-hand=right] .dai-tabs{order:50}
+.dai-root[data-hand=left] .dai-page,.dai-root[data-hand=right] .dai-page{order:10}
+.dai-root[data-hand=left]:not(.dai-fullscreen) .dai-compose-actions>.dai-button.DialogButton,.dai-root[data-hand=right]:not(.dai-fullscreen) .dai-compose-actions>.dai-button.DialogButton{min-height:40px!important}
+.dai-root[data-hand=left] .dai-compact-actions{flex-direction:row-reverse}
+.dai-root[data-hand=left] .dai-setup-bottom{justify-content:flex-start}
+.dai-fullscreen .dai-signin{grid-area:signin}.dai-fullscreen .dai-auto-section{grid-area:approve}.dai-fullscreen .dai-controls{grid-area:controls}

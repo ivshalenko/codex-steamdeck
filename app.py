@@ -26,12 +26,14 @@ if _interface_language in ('en','ru'):os.environ['LANGUAGE']=_interface_language
 import gi
 gi.require_version('Gtk', '3.0')
 from gi.repository import Gtk, Gdk, GLib, Gio, Pango, GdkPixbuf
-from backend import Backend, RpcError, CODEX
+import safety
+from backend import Backend, RpcError
 import providers
+import signin
 import updates
 from chat_media import attachments,display_text
 from message_blocks import split_message
-from ui_extras import UILabel, translator, AppKeyboard, CompactPicker
+from ui_extras import UILabel, translator, AppKeyboard, CompactPicker, SignInWindow, first_run_needed, mark_first_run
 
 ROOT = Path(__file__).resolve().parent
 STATE_DIR = resolve_state_dir()
@@ -69,6 +71,8 @@ class Panel(Gtk.Application):
         self.backend = None
         self.connecting = False
         self.recovery_terminal_opened = False
+        self.signer=None;self.signin_window=None
+        self.signin_backend=None;self.codex_login=None;self.signin_lock=threading.Lock()
         self.history_ready = False
         self.pending_events = []
         self.remote_polling=False
@@ -123,7 +127,12 @@ class Panel(Gtk.Application):
         self.thread_activity={}
         self.outbox_view_signature=None
         self.voice_refinement=self.runtime_preferences.get('voiceRefinement',False)
-        self.auto_approve=bool(self.runtime_preferences.get('autoApprove',False))
+        try:self.approve_defaults_applied=safety.apply_default_approval(STATE_DIR)
+        except OSError:self.approve_defaults_applied=False
+        if 'autoApprove' in self.runtime_preferences:  # move the old preference to the shared flag once
+            if self.runtime_preferences.pop('autoApprove'):safety.enable_auto_approve(STATE_DIR)
+            self.save_runtime_preferences()
+        self.auto_approve=safety.auto_approve_status(STATE_DIR)['enabled']
         self.speech_player=None
         self.speech_cancel=None
         self.language_settings=None
@@ -185,9 +194,6 @@ class Panel(Gtk.Application):
         brand = Gtk.Label()
         brand.set_markup('<span weight="bold" size="15000">Deck AI</span>')
         header.pack_start(brand, False, False, 0)
-        subtitle = UILabel(label='ИИ-помощник')
-        subtitle.get_style_context().add_class('subtitle')
-        header.pack_start(subtitle, False, False, 7)
         header.pack_start(Gtk.Box(),True,True,0)
         self.device_strip=Gtk.Box(spacing=3)
         self.device_strip.get_style_context().add_class('device-strip')
@@ -195,9 +201,6 @@ class Panel(Gtk.Application):
         self.add_device_button=self.button('list-add-symbolic',None,self.show_connect_menu,'icon-only')
         self.add_device_button.set_tooltip_text('Подключить ИИ-провайдера или устройство')
         header.pack_start(self.add_device_button,False,False,0)
-        self.refresh_devices_button=self.button('view-refresh-symbolic',None,self.refresh_device_list,'icon-only')
-        self.refresh_devices_button.set_tooltip_text('Обновить список устройств из SSH-конфигурации')
-        header.pack_start(self.refresh_devices_button,False,False,0)
         self.refresh_device_list()
         self.status_dot = UILabel(label='●')
         self.status_dot.get_style_context().add_class('status-dot')
@@ -206,22 +209,6 @@ class Panel(Gtk.Application):
         self.status.set_xalign(0); self.status.set_ellipsize(Pango.EllipsizeMode.END)
         self.status.get_style_context().add_class('status-text')
         header.pack_start(self.status, True, True, 0)
-        theme_switch=Gtk.Box(spacing=0)
-        theme_switch.get_style_context().add_class('theme-switch')
-        self.theme_buttons={}
-        for value,label,icon in [('light','Светлая','display-brightness-symbolic'),('dark','Тёмная','weather-clear-night-symbolic')]:
-            button=Gtk.ToggleButton()
-            inner=Gtk.Box(spacing=0,halign=Gtk.Align.CENTER)
-            image=Gtk.Image.new_from_icon_name(icon,Gtk.IconSize.MENU)
-            image.set_pixel_size(14)
-            inner.pack_start(image,False,False,0)
-            button.add(inner);button.get_style_context().add_class('theme-choice')
-            button.set_focus_on_click(False)
-            button.set_tooltip_text(label)
-            button.connect('clicked',lambda _,v=value:self.apply_theme(v))
-            theme_switch.pack_start(button,False,False,0)
-            self.theme_buttons[value]=button
-        header.pack_start(theme_switch,False,False,6)
         self.keyboard_button = self.button('input-keyboard-symbolic', 'Клавиатура', self.keyboard, 'quiet')
         header.pack_start(self.keyboard_button, False, False, 0)
         menu_button=Gtk.MenuButton()
@@ -248,12 +235,27 @@ class Panel(Gtk.Application):
         self.auto_approve_item.set_active(self.auto_approve)
         self.auto_approve_item.connect('toggled',self.toggle_auto_approve)
         menu.append(self.auto_approve_item)
+        self.full_approve_item=Gtk.CheckMenuItem(label='Подтверждать всё, включая удаление и форматирование')
+        self.full_approve_item.translation_source='Подтверждать всё, включая удаление и форматирование'
+        self.full_approve_item.set_active(safety.full_approve(STATE_DIR))
+        self.full_approve_item.connect('toggled',self.toggle_full_approve)
+        menu.append(self.full_approve_item)
+        limit_item=Gtk.MenuItem(label='Срок автоодобрения');limit_item.translation_source='Срок автоодобрения'
+        limit_menu=Gtk.Menu();self.limit_items={};group=None
+        for minutes,title in [(0,'Без ограничения'),(30,'30 минут'),(60,'1 час'),(240,'4 часа')]:
+            entry=Gtk.RadioMenuItem.new_with_label_from_widget(group,title);group=group or entry
+            entry.translation_source=title;self.limit_items[minutes]=entry;limit_menu.append(entry)
+        current=safety.auto_approve_minutes(STATE_DIR)
+        if current in self.limit_items:self.limit_items[current].set_active(True)
+        for minutes,entry in self.limit_items.items():entry.connect('toggled',self.set_approve_limit,minutes)
+        limit_item.set_submenu(limit_menu);menu.append(limit_item)
+        menu.connect('show',self.sync_auto_approve_item)
         update_item=Gtk.MenuItem(label=translator.text('Обновления Deck AI'));update_item.connect('activate',self.show_updates);menu.append(update_item)
         item=Gtk.MenuItem(label=translator.text('Язык и голос'))
         item.translation_source='Язык и голос'
         item.connect('activate',self.show_language_settings)
         menu.append(item)
-        for label,callback in [('Скрыть окно',self.close),('Свернуть',lambda *_:self.window.iconify())]:
+        for label,callback in [('Обновить список моделей',lambda *_:self.load_models()),('Терминал',self.open_terminal),('Скрыть окно',self.close),('Свернуть',lambda *_:self.window.iconify())]:
             item=Gtk.MenuItem(label=label);item.translation_source=label;item.connect('activate',callback);menu.append(item)
         exit_item=Gtk.MenuItem(label='Завершить приложение')
         exit_item.translation_source='Завершить приложение'
@@ -301,15 +303,10 @@ class Panel(Gtk.Application):
         self.more_chats_button=self.button('view-more-symbolic','Ещё чаты',lambda *_:self.refresh_threads(True),'quiet')
         self.more_chats_button.set_no_show_all(True)
         sidebar.pack_start(self.more_chats_button,False,False,0)
-        model_heading=Gtk.Box(spacing=3)
         model_label=UILabel(label='Модель и режим',xalign=0)
         model_label.set_ellipsize(Pango.EllipsizeMode.END);model_label.set_width_chars(1);model_label.set_max_width_chars(23)
         model_label.get_style_context().add_class('sidebar-caption')
-        model_heading.pack_start(model_label,True,True,0)
-        refresh_models=self.button('view-refresh-symbolic',None,lambda *_:self.load_models(),'icon-only')
-        refresh_models.set_tooltip_text('Обновить полный список моделей')
-        model_heading.pack_start(refresh_models,False,False,0)
-        sidebar.pack_start(model_heading,False,False,0)
+        sidebar.pack_start(model_label,False,False,0)
         self.model_menu_button=Gtk.MenuButton()
         self.model_menu_button.get_style_context().add_class('compact-picker')
         self.model_menu_button.get_style_context().add_class('model-settings-button')
@@ -338,13 +335,13 @@ class Panel(Gtk.Application):
             for renderer in picker.get_cells():
                 if isinstance(renderer,Gtk.CellRendererText):renderer.set_property('ellipsize',Pango.EllipsizeMode.END);renderer.set_property('width-chars',21)
             setattr(self,attribute,picker);model_settings.pack_start(picker,False,False,0)
-        self.provider_action_button=self.button('preferences-system-symbolic',translator.text('Настроить DeepSeek / OpenRouter'),self.configure_openrouter,'quiet')
+        self.provider_action_button=self.button('preferences-system-symbolic',translator.text('Настроить DeepSeek / OpenRouter'),lambda *_:self.show_signin('openrouter'),'quiet')
         self.provider_action_button.set_no_show_all(True)
         self.provider_controls.pack_start(self.provider_action_button,False,False,0)
         self.tokenharbor_action_button=self.button('preferences-system-symbolic',translator.text('Настроить TokenHarbor'),self.configure_tokenharbor,'quiet')
         self.tokenharbor_action_button.set_no_show_all(True)
         self.provider_controls.pack_start(self.tokenharbor_action_button,False,False,0)
-        self.claude_action_button=self.button('system-users-symbolic',translator.text('Настроить Claude Code'),self.launch_claude_login,'quiet')
+        self.claude_action_button=self.button('system-users-symbolic',translator.text('Настроить Claude Code'),lambda *_:self.show_signin('claude'),'quiet')
         self.claude_action_button.set_no_show_all(True)
         self.provider_controls.pack_start(self.claude_action_button,False,False,0)
         self.model_menu_popover.add(model_settings)
@@ -400,10 +397,8 @@ class Panel(Gtk.Application):
         activity.pack_start(self.stop_button, False, False, 0)
         self.reconnect_button = self.button('view-refresh-symbolic', 'Подключиться', self.reconnect, 'quiet')
         activity.pack_start(self.reconnect_button, False, False, 0)
-        self.terminal_button = self.button('utilities-terminal-symbolic', 'Терминал', self.open_terminal, 'quiet')
-        self.terminal_button.set_tooltip_text('Открыть командную строку без повторного входа в Codex')
-        activity.pack_start(self.terminal_button, False, False, 0)
-        self.recovery_button = self.button('utilities-terminal-symbolic', 'Войти через терминал', self.launch_codex_login, 'quiet')
+        self.recovery_button = self.button('system-users-symbolic', 'Войти в аккаунт', self.begin_account_login, 'quiet')
+        self.recovery_button.set_no_show_all(True)
         activity.pack_start(self.recovery_button, False, False, 0)
         self.read_answer_button=self.button('audio-volume-high-symbolic',None,self.read_latest_answer,'icon-only')
         self.read_answer_button.set_tooltip_text('Озвучить последний ответ / остановить озвучку')
@@ -453,8 +448,6 @@ class Panel(Gtk.Application):
 
         footer = Gtk.Box(spacing=7); content.pack_start(footer, False, False, 0)
         footer.get_style_context().add_class('footer')
-        footer.pack_start(Gtk.Image.new_from_icon_name('channel-secure-symbolic', Gtk.IconSize.MENU), False, False, 0)
-        footer.pack_start(UILabel(label='Распознавание на устройстве'), False, False, 0)
         voice_setting=STATE_DIR/'voice-language'
         self.voice_language=voice_setting.read_text().strip() if voice_setting.exists() else translator.language
         language = Gtk.Button(label='🎙 '+self.voice_language.upper())
@@ -462,14 +455,7 @@ class Panel(Gtk.Application):
         language.connect('clicked',lambda b:self.switch_voice_language(b))
         self.voice_language_button=language
         footer.pack_start(language, False, False, 5)
-        self.fast_voice=Gtk.CheckButton(label='Быстрая пунктуация')
-        self.fast_voice.set_active(not self.voice_refinement)
-        self.fast_voice.set_sensitive(self.voice_language in ('ru','en'))
-        self.fast_voice.set_tooltip_text('Базовые запятые, заглавные буквы и окончания предложений без повторного распознавания. Для русского и английского; другим языкам нужна многоязычная модель.')
-        self.fast_voice.connect('toggled',lambda button:self.set_voice_refinement(not button.get_active()))
-        footer.pack_start(self.fast_voice,False,False,0)
-        hint = UILabel(label='Проверьте текст перед отправкой'); hint.set_xalign(1)
-        footer.pack_start(hint, True, True, 0)
+        footer.pack_start(Gtk.Box(), True, True, 0)
         clear = self.button('edit-clear-symbolic', 'Очистить', self.clear, 'clear')
         footer.pack_start(clear, False, False, 4)
         self.app_keyboard=AppKeyboard(self.text,self.keyboard,ROOT)
@@ -500,7 +486,10 @@ class Panel(Gtk.Application):
         self.window.connect('destroy', lambda *_: self.shutdown_app() if self.gaming_mode else self.stop_event.set())
         self.closed = threading.Event()
         self.change_language(translator.language)
+        first_run=first_run_needed(STATE_DIR)
         self.reconnect()
+        if first_run:GLib.idle_add(self.show_first_run)
+        if self.approve_defaults_applied:GLib.idle_add(self.show_approval_notice)
 
     def application_key_pressed(self,widget,event):
         control=bool(event.state & Gdk.ModifierType.CONTROL_MASK)
@@ -533,7 +522,6 @@ class Panel(Gtk.Application):
         colors='\n'.join('@define-color '+key+' '+value+';' for key,value in palette.items())
         self.css.load_from_data((colors+'\n'+(ROOT/'style.css').read_text()).encode())
         Gtk.Settings.get_default().set_property('gtk-application-prefer-dark-theme',theme!='light')
-        for value,button in self.theme_buttons.items():button.set_active(value==theme)
         if hasattr(self,'wave'):self.wave.queue_draw()
         THEME.parent.mkdir(parents=True,exist_ok=True,mode=0o700)
         THEME.write_text(theme)
@@ -610,7 +598,14 @@ class Panel(Gtk.Application):
             button.get_style_context().add_class('device-choice')
             button.connect('clicked',lambda widget,target=host:self.device_button_clicked(widget,target))
             self.device_strip.pack_start(button,False,False,0);button.show_all()
+        self.update_device_strip()
         self._refreshing_devices=False
+
+    def update_device_strip(self):
+        visible=getattr(self,'provider','codex')=='codex' and len(self.device_strip.get_children())>1
+        self.device_strip.set_no_show_all(not visible)
+        if visible:self.device_strip.show()
+        else:self.device_strip.hide()
 
     def device_button_clicked(self,button,host):
         if not button.get_active():button.set_active(True);return
@@ -856,7 +851,8 @@ class Panel(Gtk.Application):
         else:self.codex_thread_id=self.thread_id
         self.provider=target
         local_codex=target=='codex'
-        self.device_strip.set_visible(local_codex);self.add_device_button.set_visible(True);self.refresh_devices_button.set_visible(local_codex)
+        self.update_device_strip()
+        self.show_signin_button(local_codex and self.account_missing())
         self.chat_search.set_text('')
         self.available_models=[]
         self.current_model=None
@@ -881,7 +877,7 @@ class Panel(Gtk.Application):
         self.claude_action_button.set_visible(target=='claude')
         self.more_chats_button.hide()
         if target=='claude' and not providers.claude_code_available():
-            self.message('Для этого источника нужен официальный Claude Code. Установите его и настройте собственный доступ по инструкции Anthropic.')
+            self.message('Claude Code не установлен. Нажмите «Настроить Claude Code».')
         if target=='deepseek' or target.startswith('custom:'):self.load_models()
         else:
             catalog=self.external_models[target]
@@ -891,26 +887,106 @@ class Panel(Gtk.Application):
         if self.thread_id and self.thread_id in self.external_threads[target]:self.render_external_history(self.external_threads[target][self.thread_id])
         else:self.new_chat()
 
-    def launch_claude_login(self,*_,console=False):
-        if not providers.claude_code_available():
-            subprocess.Popen(['/usr/bin/xdg-open','https://code.claude.com/docs/en/setup'],stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,start_new_session=True)
-            self.message('Открыл официальную инструкцию установки Claude Code. После установки нажмите «Настроить Claude Code».');return
-        try:
-            providers.launch_claude_setup(console=console)
-            self.message('Открыт официальный вход Anthropic Console. API-расходы оплачиваются по вашему доступу.' if console else 'Открыт официальный Claude Code: выберите собственный доступ. Для смены входа используйте /login. Аккаунт, API или облачная платформа могут иметь отдельные расходы.')
-        except providers.ProviderError as exc:self.message(str(exc))
+    def get_signer(self):
+        if self.signer is None:
+            self.signer=signin.SignIn(STATE_DIR,codex_account=self.signin_codex_account,codex_start=self.signin_codex_start,codex_cancel=self.signin_codex_cancel,
+                                       codex_pending=self.signin_codex_pending)
+        return self.signer
+
+    def local_codex_backend(self):
+        """The app server on this computer, also while the window shows a remote one."""
+        with self.signin_lock:
+            if self.backend and self.backend.connected and not self.backend.remote_host:return self.backend
+            if not (self.signin_backend and self.signin_backend.connected):
+                backend=Backend(self.signin_codex_event,lambda:None);backend.connect(None);self.signin_backend=backend
+            return self.signin_backend
+
+    def signin_codex_pending(self):
+        return bool(self.codex_login and self.codex_login[1])
+
+    def signin_codex_event(self,event):
+        if event.get('method')=='account/login/completed' and self.codex_login:self.codex_login=(self.codex_login[0],'')
+
+    def signin_codex_account(self):
+        login=self.codex_login
+        backend=login[0] if login and login[0].connected else self.local_codex_backend()
+        return backend.request('account/read',{},timeout=12).get('account')
+
+    def signin_codex_start(self):
+        self.signin_codex_cancel()
+        backend=self.local_codex_backend()
+        result=backend.request('account/login/start',signin.codex_login_params(),timeout=20)
+        self.codex_login=(backend,result.get('loginId',''))
+        url=result.get('authUrl') or result.get('verificationUrl')
+        return {'opened':bool(url) and signin.open_in_browser(url),'url':url,'userCode':result.get('userCode')}
+
+    def signin_codex_cancel(self):
+        login,self.codex_login=self.codex_login,None
+        if login and login[1] and login[0].connected:
+            try:login[0].request('account/login/cancel',{'loginId':login[1]},timeout=12)
+            except Exception:pass
+
+    def release_signin_backend(self):
+        with self.signin_lock:
+            backend,self.signin_backend=self.signin_backend,None
+            self.codex_login=None
+        if backend:backend.close()
+
+    def show_signin(self,service='codex',console=False,first_run=False):
+        if self.signin_window and not self.signin_window.closed:
+            self.signin_window.dialog.present();return
+        dialog,content=self.request_dialog('Добро пожаловать в Deck AI' if first_run else 'Вход в ИИ-сервис')
+        self.signin_window=SignInWindow(dialog,content,self.get_signer(),service=service,console=console,first_run=first_run,
+            remote_host=self.remote_host,on_signed_in=self.signed_in,on_key=self.enter_key,
+            on_remote=self.begin_account_login,on_closed=self.release_signin_backend)
+        self.window.present()
+
+    def show_first_run(self):
+        try:mark_first_run(STATE_DIR)
+        except OSError:pass
+        self.show_signin(first_run=True)
+        return False
+
+    def show_approval_notice(self):
+        dialog=Gtk.MessageDialog(transient_for=self.window,message_type=Gtk.MessageType.WARNING,buttons=Gtk.ButtonsType.OK,text=translator.text('Подтверждение всего включено'))
+        dialog.format_secondary_text(translator.text('«Подтверждать всё» включено по умолчанию: агент без вопросов может удалять игры, файлы и сохранения и форматировать накопители. Вернуть удалённое нельзя. Выключить можно в меню.'))
+        dialog.connect('response',lambda *_:dialog.destroy())
+        dialog.show_all()
+        return False
+
+    def signed_in(self,service,fresh=True):
+        """Show the chosen service; fresh: a sign-in has just finished."""
+        target='deepseek' if service=='openrouter' else service
+        if target=='codex' and fresh:
+            # A local app server started before the login may not know about it.
+            if not self.remote_host and not (self.connecting or self.sending or self.busy or self.engine_active):
+                backend,self.backend=self.backend,None
+                if backend:backend.close()
+                self.history_ready=False
+            else:self.refresh_account_status()
+        changed=self.provider!=target
+        self.provider_picker.set_active_id(target)
+        if not changed and fresh:
+            if target=='codex':self.reconnect()
+            elif target=='deepseek':self.load_models()
+
+    def enter_key(self,service):
+        """The services that sign in with an API key keep their key field."""
+        if service=='custom' or service.startswith('custom:'):
+            GLib.idle_add(self.configure_custom_provider);return
+        self.provider_picker.set_active_id('deepseek' if service=='openrouter' else service)
+        GLib.idle_add(self.configure_openrouter if service=='openrouter' else self.configure_tokenharbor)
 
     def show_connect_menu(self,*_):
         """Offer AI providers and remote Codex from the header's add button."""
         menu=Gtk.Menu()
         choices=[
+            ('Войти в ИИ-сервис через браузер…',lambda *_:self.show_signin('codex' if self.provider=='codex' else {'deepseek':'openrouter'}.get(self.provider,self.provider))),
             ('Подключить Codex на другом компьютере',self.prompt_remote_host),
             ('Управлять этим Steam Deck с Mac / ПК',self.show_remote_access),
-            ('Подключить Claude Code',self.connect_claude_provider),
             ('Войти через Anthropic Console (API)',self.connect_claude_console),
-            ('Подключить DeepSeek через OpenRouter',self.connect_deepseek_provider),
-            ('Подключить DeepSeek через TokenHarbor',self.connect_tokenharbor_provider),
             ('Подключить свой ИИ (любой API)…',self.configure_custom_provider),
+            ('Обновить список устройств из SSH-конфигурации',self.refresh_device_list),
         ]
         for label,callback in choices:
             item=Gtk.MenuItem(label=translator.text(label));item.connect('activate',callback);menu.append(item)
@@ -923,19 +999,7 @@ class Panel(Gtk.Application):
 
     def connect_claude_console(self,*_):
         self.provider_picker.set_active_id('claude')
-        GLib.idle_add(lambda:self.launch_claude_login(console=True))
-
-    def connect_claude_provider(self,*_):
-        self.provider_picker.set_active_id('claude')
-        GLib.idle_add(self.launch_claude_login)
-
-    def connect_deepseek_provider(self,*_):
-        self.provider_picker.set_active_id('deepseek')
-        GLib.idle_add(self.configure_openrouter)
-
-    def connect_tokenharbor_provider(self,*_):
-        self.provider_picker.set_active_id('tokenharbor')
-        if not providers.read_tokenharbor_key():GLib.idle_add(self.configure_tokenharbor)
+        GLib.idle_add(lambda:self.show_signin('claude',console=True))
 
     def configure_openrouter(self,*_):
         dialog=Gtk.Dialog(title='DeepSeek через OpenRouter',transient_for=self.window,flags=Gtk.DialogFlags.MODAL)
@@ -1061,7 +1125,7 @@ class Panel(Gtk.Application):
                 if provider=='deepseek':answer=providers.openrouter_reply(selected,prior,text)
                 elif provider=='tokenharbor':answer=providers.tokenharbor_reply(selected,prior,text)
                 elif provider.startswith('custom:'):answer=providers.custom_reply(self.custom_entry(provider),selected,prior,text)
-                else:answer=providers.claude_code_reply(selected,session,text,working_dir,resume)
+                else:answer=providers.claude_code_reply(selected,session,text,working_dir,resume,auto_approve=self.auto_approve_allowed(),rules=providers.agent_rules(),state_dir=STATE_DIR)
                 error=''
             except Exception as exc:answer='';error=str(exc)
             GLib.idle_add(self.external_reply_finished,provider,session,answer,error)
@@ -1182,7 +1246,6 @@ class Panel(Gtk.Application):
         self.runtime_preferences.setdefault(self.thread_id,{})[model]=prefs
         (DRAFT.parent/'runtime-preferences.json').write_text(json.dumps(self.runtime_preferences))
         self.update_model_menu_label()
-        self.message('Настройки применятся к следующему сообщению')
 
     def model_changed(self,picker):
         if self._updating_model:return
@@ -1192,9 +1255,6 @@ class Panel(Gtk.Application):
             (DRAFT.parent/'model-preferences.json').write_text(json.dumps(self.model_by_thread))
             chat=self.external_threads.get(self.provider,{}).get(self.thread_id)
             if chat:chat['model']=model;self.save_provider_chats()
-            entry=self.custom_entry(self.provider)
-            provider_name={'codex':'Codex','claude':'Claude','deepseek':'DeepSeek','tokenharbor':'DeepSeek · TokenHarbor'}.get(self.provider,entry['name'] if entry else 'Deck AI')
-            self.message('Модель для следующего сообщения: '+provider_name+' · '+model)
             self.update_runtime_pickers()
 
     def draft_path(self,thread_id):
@@ -1237,12 +1297,13 @@ class Panel(Gtk.Application):
         self.message('Нет подключения')
         self.activity.set_text('Ошибка: '+str(error)[:240])
         self.activity.set_tooltip_text(str(error))
-        self.open_recovery_terminal()
+        if self.remote_host:self.open_recovery_terminal()
+        self.show_signin_button(self.provider=='codex')
         self.draft_changed(self.text.get_buffer())
 
     def disconnected(self):
         if self.connecting: return
-        self.open_recovery_terminal()
+        if self.remote_host:self.open_recovery_terminal()
         self.message('Соединение прервано')
         self.activity.set_text('Черновик сохранён. Нажмите «Подключиться».')
         self.reconnect_button.set_sensitive(True)
@@ -1471,11 +1532,13 @@ class Panel(Gtk.Application):
             self.spinner.start(); self.activity.set_text('Deck AI работает…')
             if not self.busy: self.message('В работе')
         else:
-            self.spinner.stop(); self.activity.set_text('Продолжите разговор голосом или текстом')
+            self.spinner.stop(); self.activity.set_text('')
             if not self.busy: self.message('Готов к работе')
 
     def on_event(self, event):
         method = event.get('method',''); params = event.get('params',{})
+        providers._meter('record_codex',method,params)
+        if method=='account/login/completed':self.signin_codex_event(event)
         if method in ('account/updated','account/login/completed'):
             GLib.idle_add(self.refresh_account_status)
             if method=='account/login/completed':GLib.idle_add(self.message,'Аккаунт Codex обновлён' if params.get('success') else (params.get('error') or 'Не удалось войти в аккаунт Codex.'))
@@ -1488,6 +1551,10 @@ class Panel(Gtk.Application):
             self.server_request(event); return
         if params.get('threadId') not in (None,self.thread_id): return
         if method in ('item/started','item/completed'):
+            item=params.get('item') or {}
+            if item.get('type')=='fileChange' and item.get('id'):
+                if not hasattr(self,'file_changes'):self.file_changes={}
+                self.file_changes[item['id']]=item.get('changes') or []
             item = params.get('item',{})
             self.add_item(item)
             if item.get('type')=='commandExecution': self.activity.set_text('Выполняю действие на устройстве…')
@@ -1522,7 +1589,16 @@ class Panel(Gtk.Application):
         self.account_logout_item.set_sensitive(signed)
         self.account_login_item.set_label(translator.text('Войти или сменить аккаунт' if signed else 'Войти через ChatGPT'))
         self.account_item.show_all()
+        self.show_signin_button(self.provider=='codex' and self.account_missing())
         return False
+
+    def account_missing(self):
+        return bool(self.backend and self.backend.connected) and not getattr(self,'current_account',None)
+
+    def show_signin_button(self,visible):
+        if not hasattr(self,'recovery_button'):return
+        self.recovery_button.get_child().show_all()
+        self.recovery_button.set_visible(visible)
 
     def refresh_account_status(self):
         backend=self.backend
@@ -1543,30 +1619,17 @@ class Panel(Gtk.Application):
         self.launch_codex_terminal(False)
 
     def launch_codex_login(self,*_):
-        self.launch_codex_terminal(True)
-
-    def confirm_terminal_login(self):
-        dialog,content=self.request_dialog('Войти через терминал?')
-        label=Gtk.Label(label='Вы точно уверены?\n\nПовторный вход может завершить текущую сессию авторизации Codex и прервать выполняющийся запрос. После входа может потребоваться повторное подключение.\n\nЧтобы просто открыть командную строку, нажмите «Отмена» и выберите «Терминал».',xalign=0)
-        label.set_line_wrap(True);label.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
-        label.set_max_width_chars(60);label.set_width_chars(1)
-        content.pack_start(label,False,False,0)
-        dialog.add_button('Отмена',Gtk.ResponseType.CANCEL)
-        dialog.add_button('Продолжить вход',Gtk.ResponseType.OK)
-        dialog.set_default_response(Gtk.ResponseType.CANCEL)
-        dialog.show_all()
-        try:return dialog.run()==Gtk.ResponseType.OK
-        finally:dialog.destroy()
+        if self.remote_host:self.launch_codex_terminal(True)
+        else:self.show_signin('codex')
 
     def launch_codex_terminal(self,login):
         terminal=shutil.which('konsole') or shutil.which('xterm')
         if not terminal:
             self.message('Откройте терминал и выполните: codex login')
             return False
-        if login and not self.confirm_terminal_login():return False
         if self.remote_host:
             command=['ssh','-t',self.remote_host,'codex login' if login else 'exec "$SHELL" -l']
-        elif login:command=[CODEX,'login']
+        elif login:return False  # this computer signs in through the browser
         else:command=['/bin/bash','-i']
         # Native terminals must not inherit bundled libraries or Steam preload hooks.
         environment=dict(os.environ)
@@ -1584,16 +1647,15 @@ class Panel(Gtk.Application):
     def begin_account_login(self,*_):
         backend=self.backend
         if not backend or not backend.connected:self.launch_codex_login();return
+        if not self.remote_host:self.show_signin('codex');return
         self.account_login_item.set_sensitive(False)
         def worker():
             try:
-                result=backend.request('account/login/start',{'type':'chatgptDeviceCode' if self.remote_host else 'chatgpt'},timeout=20)
+                result=backend.request('account/login/start',signin.codex_login_params(self.remote_host),timeout=20)
                 url=result.get('authUrl') or result.get('verificationUrl')
                 if not url:raise RuntimeError('Codex не вернул ссылку для входа.')
-                try:
-                    subprocess.Popen(['/usr/bin/xdg-open',url],stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,start_new_session=True)
-                    GLib.idle_add(self.message,('Код входа: '+result['userCode']+' · '+url) if result.get('userCode') else 'Страница входа открыта в браузере.')
-                except OSError:GLib.idle_add(self.message,'Откройте '+url+(' · код '+result['userCode'] if result.get('userCode') else ''))
+                if signin.open_in_browser(url):GLib.idle_add(self.message,('Код входа: '+result['userCode']+' · '+url) if result.get('userCode') else 'Страница входа открыта в браузере.')
+                else:GLib.idle_add(self.message,'Откройте '+url+(' · код '+result['userCode'] if result.get('userCode') else ''))
             except Exception as exc:
                 GLib.idle_add(self.message,'Не удалось начать вход: '+str(exc)[:180])
                 GLib.idle_add(self.launch_codex_login)
@@ -1681,7 +1743,8 @@ class Panel(Gtk.Application):
         if method in supported:
             available=params.get('availableDecisions')
             can_accept=available is None or 'accept' in available
-            if self.auto_approve and can_accept:
+            self.auto_approve=self.auto_approve_allowed()  # the Decky panel may have changed it
+            if self.auto_approve and can_accept and self.safe_to_approve(method,params):
                 backend.respond(ident,self.approval_result(method,params,True))
                 self.activity.set_text('Автоодобрено: '+str(params.get('reason') or params.get('command') or method)[:140])
                 return
@@ -1859,11 +1922,59 @@ class Panel(Gtk.Application):
         with os.fdopen(fd,'w') as stream:json.dump(self.runtime_preferences,stream)
         os.replace(temporary,path)
 
+    def safe_to_approve(self,method,params):
+        """Dangerous actions still ask; everything approved on its own is journaled first."""
+        changes=getattr(self,'file_changes',{}).get(params.get('itemId'))
+        try:
+            if not safety.full_approve(STATE_DIR) and safety.manual_reason(params,method,changes=changes,home=Path.home(),protected=[STATE_DIR]):return False
+            safety.journal_append(STATE_DIR,params,thread=str(params.get('threadId') or ''),kind=method,changes=changes)
+        except Exception:return False
+        return True
+
+    def auto_approve_allowed(self):
+        return not (STATE_DIR/'read-only').exists() and safety.auto_approve_status(STATE_DIR)['enabled']
+
+    def sync_auto_approve_item(self,*_):
+        # The Decky panel shares the flag, so show its current value.
+        self.auto_approve=safety.auto_approve_status(STATE_DIR)['enabled']
+        self.auto_approve_item.handler_block_by_func(self.toggle_auto_approve)
+        self.auto_approve_item.set_active(self.auto_approve)
+        self.auto_approve_item.handler_unblock_by_func(self.toggle_auto_approve)
+        self.set_full_approve_item(safety.full_approve(STATE_DIR))
+        entry=self.limit_items.get(safety.auto_approve_minutes(STATE_DIR))
+        if entry:
+            for minutes,item in self.limit_items.items():item.handler_block_by_func(self.set_approve_limit)
+            entry.set_active(True)
+            for minutes,item in self.limit_items.items():item.handler_unblock_by_func(self.set_approve_limit)
+
+    def set_full_approve_item(self,value):
+        self.full_approve_item.handler_block_by_func(self.toggle_full_approve)
+        self.full_approve_item.set_active(value)
+        self.full_approve_item.handler_unblock_by_func(self.toggle_full_approve)
+
+    def toggle_full_approve(self,item):
+        if not item.get_active():safety.set_full_approve(STATE_DIR,False);return
+        if not self.confirm_full_approve():self.set_full_approve_item(False);return
+        self.auto_approve_item.set_active(True)
+        if not safety.auto_approve_status(STATE_DIR)['enabled']:safety.enable_auto_approve(STATE_DIR)
+        safety.set_full_approve(STATE_DIR,True)
+
+    def confirm_full_approve(self):
+        dialog=Gtk.MessageDialog(transient_for=self.window,flags=Gtk.DialogFlags.MODAL,message_type=Gtk.MessageType.WARNING,buttons=Gtk.ButtonsType.YES_NO,text=translator.text('Подтверждать всё без вопросов?'))
+        dialog.format_secondary_text(translator.text('Агент сможет удалять игры и файлы и форматировать накопители без вопросов. Сохранения можно потерять безвозвратно.'))
+        dialog.set_default_response(Gtk.ResponseType.NO)
+        try:return dialog.run()==Gtk.ResponseType.YES
+        finally:dialog.destroy()
+
+    def set_approve_limit(self,item,minutes):
+        if not item.get_active():return
+        safety.set_auto_approve_minutes(STATE_DIR,minutes)
+        if safety.auto_approve_status(STATE_DIR)['enabled']:safety.enable_auto_approve(STATE_DIR)  # count from now
+
     def toggle_auto_approve(self,item):
         self.auto_approve=item.get_active()
-        self.runtime_preferences['autoApprove']=self.auto_approve
-        self.save_runtime_preferences()
-        self.message('Автоодобрение разрешений включено' if self.auto_approve else 'Разрешения подтверждаются вручную')
+        if self.auto_approve:safety.enable_auto_approve(STATE_DIR)
+        else:safety.disable_auto_approve(STATE_DIR);self.set_full_approve_item(False)
 
     def install_directory(self):return ROOT
 
@@ -1907,8 +2018,6 @@ class Panel(Gtk.Application):
         self.save_runtime_preferences()
         if self.voice_refinement_item.get_active()!=self.voice_refinement:
             self.voice_refinement_item.set_active(self.voice_refinement)
-        if hasattr(self,'fast_voice') and self.fast_voice.get_active()==self.voice_refinement:
-            self.fast_voice.set_active(not self.voice_refinement)
 
     def toggle_voice_refinement(self,item):
         self.set_voice_refinement(item.get_active())
@@ -1919,7 +2028,6 @@ class Panel(Gtk.Application):
         menu=Gtk.Menu()
         def choose(item,code):
             self.voice_language=code;button.set_label('🎙 '+code.upper())
-            self.fast_voice.set_sensitive(code in ('ru','en'))
             STATE_DIR.mkdir(parents=True,exist_ok=True)
             (STATE_DIR/'voice-language').write_text(code)
         for code,name in [('auto','Определять автоматически'),('ru',SPEECH_LANGUAGES.get('ru','Русский')),('en','English')]+[(code,name) for code,name in sorted(SPEECH_LANGUAGES.items(),key=lambda item:item[1]) if code not in ('ru','en')]:
@@ -2068,7 +2176,7 @@ class Panel(Gtk.Application):
             self.outbox.append(job);self.save_outbox()
             self.sent(text,None,client_id)
             self.show_outbox_job(job)
-            self.message('Сообщение в очереди — выбранные настройки сохранены')
+            self.message('В очереди')
         except Exception as exc:
             self.sending=False
             self.draft_changed(self.text.get_buffer())
@@ -2290,7 +2398,10 @@ class Panel(Gtk.Application):
         def begin(value):
             self.publish_update_activity()
             return self.update_controller.begin(value,restart_app=True,guard=self.update_is_busy)
-        return update_ui.show(self.window,self.update_controller,begin)
+        def restore(value):
+            self.publish_update_activity()
+            return self.update_controller.begin_rollback(value,restart_app=True,guard=self.update_is_busy)
+        return update_ui.show(self.window,self.update_controller,begin,restore)
 
     def poll_updates(self):
         if getattr(self,'closed',None) is not None and self.closed.is_set():return False
@@ -2312,6 +2423,8 @@ class Panel(Gtk.Application):
     def shutdown_app(self):
         self.stop_speaking()
         if self.language_settings is not None:self.language_settings.cancel.set()
+        if self.signer:self.signer.close()
+        self.release_signin_backend()
         if hasattr(self,'closed'):self.closed.set()
         self.stop_event.set()
         if self.recorder is not None and self.recorder.poll() is None:self.recorder.terminate()

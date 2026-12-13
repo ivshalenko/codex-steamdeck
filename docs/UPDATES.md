@@ -17,7 +17,13 @@ Actual English Steam Deck screen after the controlled rc.16 device trial.
 
 ## Controls
 
-In **Settings → Deck AI updates** you can turn weekly checks on/off and choose a channel. **Automatic** follows the installed version: release candidates receive stable and preview releases; stable installations receive stable releases. A newer installed component is never silently downgraded.
+In **Settings → Deck AI updates** you can turn weekly checks on/off and choose a channel. **Stable** offers only versions without `-alpha`, `-beta` or `-rc`. **Beta** also offers those. **Automatic** follows the installed version: prereleases get the beta channel; stable installations get the stable channel. A newer installed component is never silently downgraded.
+
+## Roll back to the previous version
+
+After a completed update, **Roll back to …** reinstalls the version that update replaced, in one action. It is the same transaction as an update: the published release is downloaded or taken from the cache, checked against its checksums, the current files are backed up, and a failure restores them. It needs that release to still be published with its update manifest (rc.16 or later), and a network connection. Chats, settings and models are kept.
+
+It is offered only while the installed components are the ones the last update left. It is not offered after the graphical installer replaced them, after a rollback, or when one update replaced two different versions. Update again to return to the newer release.
 
 A notification is remembered across restarts. If an available update is left uninstalled, it can be announced again at the next weekly check. The update card remains available in Settings. Desktop notifications use the same device preference.
 

@@ -1,13 +1,14 @@
 export type UpdateState={
- uiLanguage?:'en'|'ru';installed:Record<string,string>;
+ uiLanguage?:import('./i18n').UILanguage;installed:Record<string,string>;
  available:{version:string;url:string;notes:string}|null;
+ previous?:{version:string;from:string}|null;
  preferences:{automatic:boolean;channel:'automatic'|'stable'|'preview'};
  channel:string;checkedAt:number;checking:boolean;checkError:string;
  job:null|{id:string;phase:string;version:string;progress:number;error?:string;note?:string};
  notificationId?:string;busyDesktop:boolean;workBusy?:boolean;requiresInstaller?:boolean;notificationPending:boolean;
 };
 export const updateActive=(state:UpdateState|null)=>!!state?.job&&['queued','downloading','quiescing','installing','verifying','rolling-back'].includes(state.job.phase);
-export type UpdateClient={status:()=>Promise<UpdateState>;check:()=>Promise<UpdateState>;configure:(automatic:boolean,channel:string)=>Promise<UpdateState>;begin:(version:string,clean:boolean)=>Promise<UpdateState>;acknowledge:(version:string)=>Promise<unknown>};
+export type UpdateClient={status:()=>Promise<UpdateState>;check:()=>Promise<UpdateState>;configure:(automatic:boolean,channel:string)=>Promise<UpdateState>;begin:(version:string,clean:boolean)=>Promise<UpdateState>;rollback:(version:string,clean:boolean)=>Promise<UpdateState>;acknowledge:(version:string)=>Promise<unknown>};
 export function makeUpdateStore(){
  let value:{data:UpdateState|null;error:string;requesting:boolean}={data:null,error:'',requesting:false};
  const listeners=new Set<()=>void>();const blockers=new Set<symbol>();

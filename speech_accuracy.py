@@ -180,6 +180,14 @@ def load_model(path):
     from faster_whisper import WhisperModel
     return WhisperModel(path, device='cpu', compute_type='int8', cpu_threads=2, num_workers=1, local_files_only=True)
 
+def _prompt():
+    """Vocabulary lines plus the names of installed games."""
+    try:
+        from voice_extras import game_titles, whisper_prompt
+        return whisper_prompt(game_titles(), vocabulary_prompt())
+    except Exception:
+        return vocabulary_prompt()
+
 def transcribe(model, wav_path, language):
     import numpy as np
     with wave.open(wav_path, 'rb') as recording:
@@ -187,7 +195,7 @@ def transcribe(model, wav_path, language):
     if language!='auto' and language not in SPEECH_LANGUAGES:raise ValueError('Unsupported speech language')
     segments, _ = model.transcribe(audio, language=None if language=='auto' else language, beam_size=3, best_of=1, vad_filter=True,
         condition_on_previous_text=False, without_timestamps=True,
-        initial_prompt=vocabulary_prompt())
+        initial_prompt=_prompt())
     return ' '.join(segment.text.strip() for segment in segments).strip()
 
 def main():

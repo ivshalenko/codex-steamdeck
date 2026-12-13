@@ -12,10 +12,12 @@ export const themes:Theme[]=[
 export const densities=[{id:"compact",name:"Компактно"},{id:"normal",name:"Обычно"},{id:"roomy",name:"Просторно"}] as const;
 export const bubbleStyles=[{id:"bubbles",name:"Пузыри"},{id:"flat",name:"Строки"},{id:"cards",name:"Карточки"}] as const;
 export const layouts=[{id:"classic",name:"Вкладки сверху"},{id:"bottom",name:"Вкладки снизу"},{id:"split",name:"Две колонки"}] as const;
-export type Appearance={theme:string;density:string;bubbles:string;layout:string};
-export const defaultAppearance:Appearance={theme:"ocean",density:"normal",bubbles:"bubbles",layout:"classic"};
+export const tvModes=[{id:"off",name:"Обычный"},{id:"on",name:"Телевизор"}] as const;
+export const contrasts=[{id:"normal",name:"Обычная"},{id:"high",name:"Высокая"}] as const;
+export type Appearance={theme:string;density:string;bubbles:string;layout:string;tv:string;contrast:string};
+export const defaultAppearance:Appearance={theme:"ocean",density:"normal",bubbles:"bubbles",layout:"classic",tv:"off",contrast:"normal"};
 export const appearanceKey="deck-ai-appearance";
-const allowed:Record<keyof Appearance,string[]>={theme:themes.map(t=>t.id),density:densities.map(d=>d.id),bubbles:bubbleStyles.map(b=>b.id),layout:layouts.map(l=>l.id)};
+const allowed:Record<keyof Appearance,string[]>={theme:themes.map(t=>t.id),density:densities.map(d=>d.id),bubbles:bubbleStyles.map(b=>b.id),layout:layouts.map(l=>l.id),tv:tvModes.map(m=>m.id),contrast:contrasts.map(c=>c.id)};
 // Unknown or damaged values fall back to the defaults, field by field.
 export function readAppearance(raw:string|null):Appearance{
  let value:Record<string,unknown>={};

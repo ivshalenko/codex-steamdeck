@@ -141,6 +141,8 @@ class Controller:
    fcntl.flock(fd,fcntl.LOCK_EX);data=self.prefs();data.update(fields);atomic_json(self.root/'preferences.json',data)
   finally:os.close(fd)
  def configure(self,automatic,channel):
+  # "Beta" keeps the stored name 'preview', so older versions still understand it.
+  if channel=='beta':channel='preview'
   if type(automatic) is not bool or channel not in ('automatic','stable','preview'):raise ValueError('Invalid update preferences.')
   self.edit_prefs(automatic=automatic,channel=channel)
   return self.status()
@@ -150,7 +152,8 @@ class Controller:
   if cache.get('channel')!=self.channel(current):candidate=None
   if candidate and (not any(version(candidate['version'])>version(v) for v in current.values()) or any(version(v)>version(candidate['version']) for v in current.values())):candidate=None
   leases=live_leases(self.state)
-  return {'installed':current,'available':candidate,'preferences':self.prefs(),'channel':self.channel(current),'checkedAt':cache.get('checkedAt',0),'checkError':cache.get('error',''),'checking':self.check_lock.locked(),'job':{key:job.get(key) for key in ('id','phase','version','progress','error','note')} if job else None,'requiresInstaller':bool(job.get('requiresInstaller')),'busyDesktop':any(x.get('busy') for x in leases),'notificationId':str(int(cache.get('checkedAt',0))),'notificationPending':bool(candidate and (self.prefs()['notified']!=candidate['version'] or time.time()-self.prefs()['notifiedAt']>=INTERVAL))}
+  previous=None if job.get('phase') in ACTIVE else self.previous(current)
+  return {'installed':current,'previous':previous,'available':candidate,'preferences':self.prefs(),'channel':self.channel(current),'checkedAt':cache.get('checkedAt',0),'checkError':cache.get('error',''),'checking':self.check_lock.locked(),'job':{key:job.get(key) for key in ('id','phase','version','progress','error','note','rollback')} if job else None,'requiresInstaller':bool(job.get('requiresInstaller')),'busyDesktop':any(x.get('busy') for x in leases),'notificationId':str(int(cache.get('checkedAt',0))),'notificationPending':bool(candidate and (self.prefs()['notified']!=candidate['version'] or time.time()-self.prefs()['notifiedAt']>=INTERVAL))}
  def acknowledge(self,value):
   state=self.status()
   if not state['available'] or state['available']['version']!=value:raise ValueError('Update offer changed. Check again.')
@@ -213,9 +216,44 @@ class Controller:
   if lockfd is not None:command+=['--lock-fd',str(lockfd)]
   with (folder/'worker.log').open('ab') as log:
    subprocess.Popen(command,env=env,stdin=subprocess.DEVNULL,stdout=log,stderr=log,start_new_session=True,pass_fds=(lockfd,) if lockfd is not None else ())
+ def previous(self,current=None):
+  """The version replaced by the last completed update, read from its checksummed backup."""
+  done=[]
+  for folder in (self.root/'jobs').glob('*'):
+   if folder.is_symlink() or not re.fullmatch('[0-9a-f]{32}',folder.name):continue
+   item=read_json(folder/'job.json',{})
+   if item.get('phase')=='completed':done.append((item.get('at',0),folder.name,folder,item))
+  if not done:return None
+  _,_,folder,job=max(done)
+  if job.get('rollback'):return None
+  try:
+   current=installed(self.home,self.plugin) if current is None else current
+   backup=read_json(folder/'backup.json',{});before={}
+   if job.get('updatePlugin'):before['plugin']=backup['plugin']['version']
+   if job.get('updateApp'):
+    item=backup['files'][str((resolve_app_dir(self.home)/'VERSION').relative_to(self.home))];saved=folder/safe_relative(item['backup'])
+    if digest(saved)!=item['sha256']:return None
+    before['companion']=saved.read_text().strip()
+   # One transaction installs one version, and only over what that update left behind.
+   if len(set(before.values()))!=1 or any(current.get(name)!=job['version'] for name in before):return None
+   value=next(iter(before.values()))
+   if version(value)>=version(job['version']):return None
+   return {'version':value,'from':job['version'],'components':sorted(before)}
+  except (OSError,KeyError,TypeError,ValueError):return None
  def begin(self,expected,restart_app=False,guard=None):
   status=self.status();candidate=status['available']
   if not candidate or candidate['version']!=expected:raise ValueError('Update offer changed. Check again.')
+  return self._start(status,expected,restart_app,guard,candidate=candidate)
+ def begin_rollback(self,expected,restart_app=False,guard=None):
+  """Reinstall the previous published release through the same verified transaction."""
+  status=self.status();previous=status['previous']
+  if not previous or previous['version']!=expected:raise ValueError('The previous version is no longer available to restore.')
+  # The worker fetches the release metadata, so this call never waits for the network.
+  result=self._start(status,expected,restart_app,guard,candidate=None,rollback=True,rollbackFrom=previous['from'],components=previous['components'])
+  # Do not immediately announce the version the user has just left.
+  self.edit_prefs(notified=previous['from'],notifiedAt=time.time())
+  return result
+ def _start(self,status,expected,restart_app,guard,**details):
   if status.get('requiresInstaller'):raise ValueError('Recovery needs the full installer before another update.')
   if status['busyDesktop'] or (guard and guard()):raise ValueError('Finish active tasks, dictation and unsaved edits before updating.')
   fd=os.open(self.root/'install.lock',os.O_CREAT|os.O_RDWR,0o600)
@@ -224,7 +262,7 @@ class Controller:
    except BlockingIOError:raise ValueError('An update is already running.')
    old=active_job(self.state)
    if old.get('phase') in ACTIVE:raise ValueError('A previous update must finish or recover first.')
-   job={'id':uuid.uuid4().hex,'phase':'queued','progress':0,'version':expected,'candidate':candidate,'home':str(self.home),'state':str(self.state),'plugin':str(self.plugin) if self.plugin else None,'restartApp':bool(restart_app),'changed':False,'pluginAttempted':False}
+   job={'id':uuid.uuid4().hex,'phase':'queued','progress':0,'version':expected,'home':str(self.home),'state':str(self.state),'plugin':str(self.plugin) if self.plugin else None,'restartApp':bool(restart_app),'changed':False,'pluginAttempted':False,**details}
    atomic_json(self.root/'job.json',job)
    try:self._spawn(job,lockfd=fd)
    except Exception as exc:job.update(phase='failed',error=str(exc));atomic_json(self.root/'job.json',job);raise
@@ -395,7 +433,7 @@ class DeckyAdapter:
    DeckyBackend.call('utilities/install_plugin',ARGS).catch(error=>{cleanup();reject(error);});
   }))()'''.replace('VERSION',json.dumps(value)).replace('HASH',json.dumps(sha)).replace('ARGS',args)
   if self.evaluate(expression) is not True:raise RuntimeError('Decky did not confirm installation.')
- def dismiss(self,value,sha):
+ def dismiss(self,value,sha,name='Deck AI'):
   # Close the native modal only after this exact package has passed health checks.
   # Its own closeModal callback avoids cancelling an already completed request.
   expression="""(() => {
@@ -403,13 +441,13 @@ class DeckyAdapter:
     const key=Object.keys(node).find(k=>k.startsWith('__reactFiber$')||k.startsWith('__reactInternalInstance$'));
     for(let f=key&&node[key],i=0;f&&i<60;f=f.return,i++){
      const p=f.memoizedProps||{};
-     if(p.artifact==='Deck AI'&&p.version===VERSION&&p.hash===HASH&&typeof p.closeModal==='function'){
+     if(p.artifact===NAME&&p.version===VERSION&&p.hash===HASH&&typeof p.closeModal==='function'){
       p.closeModal();return true;
      }
     }
    }
    return false;
-  })()""".replace('VERSION',json.dumps(value)).replace('HASH',json.dumps(sha))
+  })()""".replace('NAME',json.dumps(name)).replace('VERSION',json.dumps(value)).replace('HASH',json.dumps(sha))
   with urllib.request.urlopen('http://127.0.0.1:8080/json/list',timeout=8) as response:pages=json.loads(response.read(2_000_000))
   for page in pages:
    if page.get('title')=='SharedJSContext' or page.get('title','').startswith('QuickAccess') or 'browserType=4' in page.get('url',''):
@@ -475,9 +513,20 @@ class Worker:
    download(WEB+'/releases/download/v'+self.value+'/'+name,path,limit,expected,progress)
   target=self.folder/name;shutil.copyfile(path,target)
   return target
+ def published(self):
+  unavailable='The previous release is not available for a verified rollback. Nothing was changed.'
+  try:data,_=request_json(API+'/releases/tags/v'+self.value)
+  except urllib.error.HTTPError as error:
+   if error.code!=404:raise
+   raise ValueError(unavailable)
+  candidate=release_candidate([data],{'baseline':'0.0.0-alpha.0'},'preview')
+  if not candidate or candidate['version']!=self.value:raise ValueError(unavailable)
+  return candidate
  def fetch(self):
   if shutil.disk_usage(self.home).free<100_000_000:raise ValueError('Free at least 100 MB before updating.')
-  self.write('downloading',progress=.03,error='');candidate=self.job['candidate'];base=WEB+'/releases/download/v'+self.value+'/'
+  self.write('downloading',progress=.03,error='')
+  if self.job.get('rollback') and not self.job.get('candidate'):self.job['candidate']=self.published()
+  candidate=self.job['candidate']
   for name,limit in [('SHA256SUMS.txt',100_000),('UPDATE-MANIFEST.json',2_000_000)]:
    self.asset(name,limit,candidate.get('digests',{}).get(name))
   sums=checksums(self.folder/'SHA256SUMS.txt')
@@ -485,8 +534,13 @@ class Worker:
   self.manifest=validate_manifest(read_json(self.folder/'UPDATE-MANIFEST.json'),self.value)
   needed=[]
   current=installed(self.home,self.plugin)
-  self.job['updateApp']='companion' in current and version(self.value)>version(current['companion'])
-  self.job['updatePlugin']='plugin' in current and version(self.value)>version(current['plugin'])
+  if self.job.get('rollback'):
+   names=self.job['components'];newer=self.job['rollbackFrom']
+   if version(self.value)>=version(newer) or any(current.get(name)!=newer for name in names):raise ValueError('Installed versions changed. Nothing was changed.')
+   self.job['updateApp']='companion' in names;self.job['updatePlugin']='plugin' in names
+  else:
+   self.job['updateApp']='companion' in current and version(self.value)>version(current['companion'])
+   self.job['updatePlugin']='plugin' in current and version(self.value)>version(current['plugin'])
   if not self.job['updateApp'] and not self.job['updatePlugin']:raise ValueError('The installed components are already current.')
   if self.job['updateApp']:needed.append(f'deck-ai-{self.value}-steamdeck.tar.gz')
   if self.job['updatePlugin']:needed.append(f'deck-ai-{self.value}-decky.zip')
@@ -549,11 +603,18 @@ class Worker:
   if not self.job.get('updateApp'):return
   self.write(changed=True,appAttempted=True)
   source=self.folder/('deck-ai-'+self.value)
+  replaced=read_json(self.app/'install-manifest.json',{}).get('files',{})
   subprocess.run([sys.executable,str(source/'scripts/manage-install.py'),'install',str(source)],check=True,timeout=120,env={**os.environ,'HOME':str(self.home)})
   current=read_json(self.app/'install-manifest.json',{})
   # Keep the committed output hashes as rollback guards, including launchers.
   self.backup['newFiles']=current.get('files',{});self.backup['newFiles'][str((self.app/'install-manifest.json').relative_to(self.home))]=digest(self.app/'install-manifest.json')
   atomic_json(self.folder/'backup.json',self.backup)
+  if self.job.get('rollback'):
+   # Remove unedited files that only the newer version had; the snapshot can restore them.
+   for relative,sha in replaced.items():
+    if relative in current.get('files',{}):continue
+    target=safe_managed(self.home,self.app,relative)
+    if target.is_relative_to(self.app) and target.is_file() and digest(target)==sha:target.unlink()
   clear_bytecode(self.app,self.manifest['appFiles'])
  def verify(self):
   if self.job.get('updateApp'):
@@ -611,8 +672,12 @@ class Worker:
    if folder.is_symlink() or not folder.is_dir() or not re.fullmatch('[0-9a-f]{32}',folder.name):continue
    item=read_json(folder/'job.json',{})
    if item.get('phase') in ACTIVE or item.get('requiresInstaller') or folder==self.folder:continue
-   if item.get('phase') in ('completed','failed'):jobs.append((item.get('at',0),folder))
-  for _,folder in sorted(jobs,reverse=True)[1:]:shutil.rmtree(folder)
+   if item.get('phase') in ('completed','failed'):jobs.append((item.get('at',0),folder,item['phase']))
+  jobs.sort(reverse=True)
+  # Keep the newest job, and the newest completed one: it records the version to roll back to.
+  keep={folder for _,folder,_ in jobs[:1]}|{next((folder for _,folder,phase in jobs if phase=='completed'),None)}
+  for _,folder,_ in jobs:
+   if folder not in keep:shutil.rmtree(folder)
   releases=[]
   for folder in (self.state/'updates/downloads').glob('*'):
    if folder.is_symlink() or not folder.is_dir() or folder.name==self.value:continue

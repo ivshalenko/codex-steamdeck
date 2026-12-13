@@ -23,7 +23,7 @@ class Adapter:
   with zipfile.ZipFile(archive) as z:z.extractall(self.home/'homebrew/plugins')
  def health(self,value):
   assert updates.installed(self.home)['plugin']==value
-class UpdateTests(unittest.TestCase):
+class UpdateFixtures(unittest.TestCase):
  @classmethod
  def setUpClass(cls):
   cls.artifacts=tempfile.TemporaryDirectory();cls.addClassCleanup(cls.artifacts.cleanup)
@@ -61,6 +61,7 @@ class UpdateTests(unittest.TestCase):
   for rel,sha in worker.manifest['appFiles'].items():self.assertEqual(updates.digest(self.app/rel),sha,rel)
   for rel,sha in worker.manifest['pluginFiles'].items():self.assertEqual(updates.digest(updates.find_plugin(self.home)/rel),sha,rel)
   worker.adapter.health(TARGET)
+class UpdateTests(UpdateFixtures):
  def test_versions_compare_numerically_and_stable_follows_release_candidates(self):
   self.assertLess(updates.version('1.0.0-rc.9'),updates.version('1.0.0-rc.10'));self.assertLess(updates.version('1.0.0-rc.99'),updates.version('1.0.0'))
   for invalid in ('v1.0.0','01.0.0','1.0.0;id','1.0.0-rc.-1','1.0.0+unsafe'):
@@ -173,6 +174,110 @@ class UpdateTests(unittest.TestCase):
   cache=self.app/'__pycache__';cache.mkdir();(cache/'app.cpython-39.pyc').write_bytes(b'old compiled code')
   voice_cache=self.app/'models/__pycache__';voice_cache.mkdir();(voice_cache/'app.cpython-39.pyc').write_bytes(b'user model cache')
   updates.clear_bytecode(self.app,['app.py']);self.assertFalse((cache/'app.cpython-39.pyc').exists());self.assertTrue((voice_cache/'app.cpython-39.pyc').exists())
+
+class RollbackAndChannelTests(UpdateFixtures):
+ """Rollback reuses the download, checksum, snapshot and recovery transaction."""
+ def previous_release(self):
+  """The published OLD release: the built fixtures relabelled to the earlier version."""
+  def pack_tar():
+   out=io.BytesIO()
+   with tarfile.open(fileobj=io.BytesIO(self.assets[f'deck-ai-{TARGET}-steamdeck.tar.gz'])) as old,tarfile.open(fileobj=out,mode='w:gz') as new:
+    for member in old:
+     data=old.extractfile(member).read();rel=member.name.split('/',1)[1]
+     if rel=='VERSION':data=(OLD+'\n').encode()
+     member.name='deck-ai-'+OLD+'/'+rel;member.size=len(data);new.addfile(member,io.BytesIO(data))
+   return out.getvalue()
+  def pack_zip():
+   out=io.BytesIO()
+   with zipfile.ZipFile(io.BytesIO(self.assets[f'deck-ai-{TARGET}-decky.zip'])) as old,zipfile.ZipFile(out,'w') as new:
+    for item in old.infolist():
+     data=old.read(item)
+     if item.filename=='Deck AI/package.json':data=json.dumps({**json.loads(data),'version':OLD}).encode()
+     new.writestr(item,data)
+   return out.getvalue()
+  sha=lambda data:hashlib.sha256(data).hexdigest()
+  tar_name=f'deck-ai-{OLD}-steamdeck.tar.gz';zip_name=f'deck-ai-{OLD}-decky.zip'
+  assets={tar_name:pack_tar(),zip_name:pack_zip()}
+  manifest=json.loads(self.assets['UPDATE-MANIFEST.json']);manifest['version']=OLD;manifest['packages']={n:sha(d) for n,d in assets.items()}
+  manifest['appFiles']['VERSION']=sha((OLD+'\n').encode())
+  with zipfile.ZipFile(io.BytesIO(assets[zip_name])) as archive:manifest['pluginFiles']['package.json']=sha(archive.read('Deck AI/package.json'))
+  assets['UPDATE-MANIFEST.json']=json.dumps(manifest).encode()
+  assets['SHA256SUMS.txt']=''.join(sha(d)+'  '+n+'\n' for n,d in assets.items()).encode()
+  release=self.release(OLD)
+  for asset in release['assets']:asset.update(size=len(assets[asset['name']]),digest='sha256:'+sha(assets[asset['name']]))
+  return release,assets
+ def serve(self,release,assets,tamper=None):
+  def open_url(url,*args,**kwargs):
+   url=url.full_url if hasattr(url,'full_url') else url
+   if url==updates.API+'/releases/tags/v'+OLD:
+    response=Response(json.dumps(release).encode(),url);response.headers['ETag']='tag';return response
+   self.assertIn('/download/v'+OLD+'/',url);name=url.rsplit('/',1)[-1]
+   return Response(b'x'*len(assets[name]) if name==tamper else assets[name],url)
+  return patch.object(updates.urllib.request,'urlopen',side_effect=open_url)
+ def update(self):
+  worker=self.worker()
+  with patch.object(updates.urllib.request,'urlopen',side_effect=self.network),patch.object(worker,'verify',side_effect=lambda:self.verify_files(worker)):worker.run()
+  self.assertEqual(worker.job['phase'],'completed',worker.job.get('error'))
+  return worker
+ def rollback_worker(self,fail=False):
+  with patch.object(updates.subprocess,'Popen'),patch.object(updates,'request_json',side_effect=AssertionError('begin must not use the network')):self.controller.begin_rollback(OLD)
+  folder=self.controller.root/'jobs'/updates.active_job(self.state)['id']
+  adapter=Adapter(self.home);adapter.health=lambda value:self.assertEqual(updates.installed(self.home)['plugin'],value)
+  if fail:
+   def broken(value):
+    if value==OLD:raise RuntimeError('old plugin did not start')
+   adapter.health=broken
+  return updates.Worker(folder,adapter)
+ def versions(self):return updates.installed(self.home)
+ def without_gtk(self):
+  """verify() imports the installed app, which needs SteamOS GTK; keep every other check real."""
+  run=updates.subprocess.run
+  return patch.object(updates.subprocess,'run',side_effect=lambda command,*a,**k:None if command[-1]=='import app,websockets' else run(command,*a,**k))
+ def test_one_action_restores_the_previous_release_and_drops_newer_files(self):
+  self.assertIsNone(self.controller.status()['previous'])
+  self.update();self.assertEqual(self.controller.status()['previous'],{'version':OLD,'from':TARGET,'components':['companion','plugin']})
+  extra=self.app/'only_in_newer.py';edited=self.app/'edited_newer.py';extra.write_text('new');edited.write_text('new')
+  manifest=updates.read_json(self.app/'install-manifest.json')
+  for path in (extra,edited):manifest['files'][str(path.relative_to(self.home))]=updates.digest(path)
+  updates.atomic_json(self.app/'install-manifest.json',manifest);edited.write_text('my edit')
+  worker=self.rollback_worker()
+  with self.serve(*self.previous_release()),self.without_gtk():worker.run()
+  self.assertEqual(worker.job['phase'],'completed',worker.job.get('error'));self.assertEqual(self.versions(),{'plugin':OLD,'companion':OLD});self.assert_private()
+  self.assertFalse(extra.exists());self.assertEqual(edited.read_text(),'my edit')
+  self.assertIsNone(self.controller.status()['previous'])
+  with self.assertRaisesRegex(ValueError,'no longer available'):self.controller.begin_rollback(OLD)
+ def test_failed_rollback_keeps_the_newer_version_and_can_be_retried(self):
+  self.update()
+  for _ in range(2):
+   worker=self.rollback_worker(fail=True);extra=self.app/'only_in_newer.py';extra.write_text('new')
+   manifest=updates.read_json(self.app/'install-manifest.json');manifest['files'][str(extra.relative_to(self.home))]=updates.digest(extra);updates.atomic_json(self.app/'install-manifest.json',manifest)
+   with self.serve(*self.previous_release()),self.without_gtk():worker.run()
+   worker.cleanup()
+   self.assertEqual(worker.job['phase'],'failed');self.assertIn('old plugin did not start',worker.job['error']);self.assertEqual(self.versions(),{'plugin':TARGET,'companion':TARGET});self.assertEqual(extra.read_text(),'new')
+   self.assertFalse(worker.job.get('requiresInstaller'),worker.job['error']);self.assertEqual(self.controller.status()['previous']['version'],OLD)
+ def test_rollback_verifies_checksums_and_requires_a_published_release(self):
+  self.update();release,assets=self.previous_release()
+  for served,tamper in ((release,f'deck-ai-{OLD}-decky.zip'),({**release,'draft':True},None),({**release,'assets':release['assets'][1:]},None)):
+   worker=self.rollback_worker()
+   with self.serve(served,assets,tamper),patch.object(worker,'apply_app') as install:worker.run()
+   install.assert_not_called();self.assertEqual(worker.job['phase'],'failed');self.assertEqual(self.versions(),{'plugin':TARGET,'companion':TARGET})
+ def test_rollback_is_offered_only_with_an_intact_backup_of_what_is_installed(self):
+  worker=self.update()
+  (self.app/'VERSION').write_text(OLD);self.assertIsNone(self.controller.previous())
+  (self.app/'VERSION').write_text(TARGET+'\n');self.assertIsNotNone(self.controller.previous())
+  item=worker.backup['files'][str((self.app/'VERSION').relative_to(self.home))];(worker.folder/item['backup']).write_text('9.9.9');self.assertIsNone(self.controller.previous())
+ def test_busy_work_prevents_a_rollback(self):
+  self.update()
+  with self.assertRaisesRegex(ValueError,'Finish'):self.controller.begin_rollback(OLD,guard=lambda:True)
+ def test_stable_and_beta_channels(self):
+  current={'plugin':OLD}
+  self.assertEqual(self.controller.channel(current),'preview');self.assertEqual(self.controller.channel({'plugin':'1.0.0'}),'stable')
+  self.assertEqual(self.controller.configure(True,'beta')['preferences']['channel'],'preview')
+  self.assertEqual(self.controller.configure(True,'stable')['channel'],'stable')
+  for value in ('2.0.0-alpha.1','2.0.0-beta.1','2.0.0-rc.1'):
+   item=self.release(value);item['prerelease']=False
+   self.assertIsNone(updates.release_candidate([item],current,'stable'),value);self.assertEqual(updates.release_candidate([item],current,'preview')['version'],value)
+  self.assertEqual(updates.release_candidate([self.release('2.0.0')],current,'stable')['version'],'2.0.0')
 
 class BridgeUpdateGuardTests(unittest.TestCase):
  @classmethod

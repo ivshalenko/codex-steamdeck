@@ -1,5 +1,6 @@
 """Bounded local image previews shared by GTK and Decky. Never fetches URLs."""
 import base64
+from functools import lru_cache
 import hashlib
 from pathlib import Path
 import re
@@ -10,6 +11,12 @@ IMAGE_SUFFIXES={'.png','.jpg','.jpeg','.webp','.gif'}
 MAX_BYTES=30_000_000
 _CACHE={}
 LINK=re.compile(r'!?\[([^\]]*)\]\(<?((?:sandbox:|file:|https?://|/)[^\n]*?)>?\)')
+
+
+@lru_cache(maxsize=512)
+def image_link(source):
+    """True when the URL path ends like a picture. Pure, and asked on every panel refresh."""
+    return Path(urlparse(source).path).suffix.lower() in IMAGE_SUFFIXES
 
 
 def references(item):
@@ -23,7 +30,7 @@ def references(item):
     text=item.get('text','') or '\n'.join(p.get('text','') for p in item.get('content',[]) if p.get('type')=='text')
     for match in LINK.finditer(text):
         source=match.group(2)
-        if source.startswith(('sandbox:','file:','/')) or Path(urlparse(source).path).suffix.lower() in IMAGE_SUFFIXES:
+        if source.startswith(('sandbox:','file:','/')) or image_link(source):
             refs.append((source,match.group(1)))
     for source in item.get('images',[]) or []:
         if isinstance(source,str):refs.append((source,''))
@@ -38,7 +45,7 @@ def references(item):
 
 def display_text(text):
     """Image markup is represented by the thumbnail, not printed as a path."""
-    return LINK.sub(lambda match:'' if match.group(0).startswith('!') or Path(urlparse(match.group(2)).path).suffix.lower() in IMAGE_SUFFIXES else match.group(0),text).strip()
+    return LINK.sub(lambda match:'' if match.group(0).startswith('!') or image_link(match.group(2)) else match.group(0),text).strip()
 
 
 def local_path(source):

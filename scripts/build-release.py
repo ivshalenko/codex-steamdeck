@@ -31,7 +31,7 @@ def installer_bundle(output,version,desktop,codex_files=()):
         for path in codex_files:
             info=zipfile.ZipInfo('Deck AI Setup/codex/'+path.name,(2020,1,1,0,0,0));info.create_system=3;info.external_attr=0o100644<<16
             with path.open('rb') as source,archive.open(info,'w') as destination:shutil.copyfileobj(source,destination)
-        for name in ('codex-LICENSE.md','codex-NOTICE.md'):
+        for name in ('codex-LICENSE.md','codex-NOTICE.md','ripgrep-LICENSE-MIT.md'):
             info=zipfile.ZipInfo('Deck AI Setup/codex/'+name,(2020,1,1,0,0,0));info.create_system=3;info.external_attr=0o100644<<16;archive.writestr(info,(ROOT/'scripts/vendor'/name).read_bytes())
     return target
 

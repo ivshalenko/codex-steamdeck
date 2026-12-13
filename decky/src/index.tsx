@@ -1,9 +1,9 @@
 import { UpdatesPanel } from './updates-panel';
 import { updateStore, startUpdatePolling, type UpdateState } from './updates';
-import { t, systemText, getUILanguage, setUILanguage, subscribeUILanguage, speechLanguageName, type UILanguage } from "./i18n";
-import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode, type ComponentType, type HTMLAttributes, type RefAttributes } from "react";
+import { t, systemText, getUILanguage, setUILanguage, subscribeUILanguage, speechLanguageName, uiLanguages, type UILanguage } from "./i18n";
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type ComponentType, type HTMLAttributes, type RefAttributes } from "react";
 import { callable, definePlugin, routerHook, toaster } from "@decky/api";
-import { DialogButton, Dropdown, Focusable, TextField, ConfirmModal, showModal, ScrollPanel, Navigation, Router } from "@decky/ui";
+import { DialogButton, Dropdown, Focusable, TextField, ConfirmModal, showModal, ScrollPanel, Navigation, Router, GamepadButton } from "@decky/ui";
 import {workspaceNavigation} from './navigation';
 import {LibraryPanel} from './library-panel';
 import {Icon} from './icons';
@@ -13,13 +13,23 @@ import { appendAttachments, createDraftStore, createSnapshotReader, createViewGa
 import { chatFailures, queueCounts, queueStatus, sameChat, type QueueJob } from "./queue";
 import { speechLanguages } from "./speech-languages";
 import { parseQuickActions } from "./quick";
-import { themes, densities, bubbleStyles, layouts, readAppearance, withChoice, effectiveLayout, appearanceKey, type Appearance } from "./appearance";
+import { themes, densities, bubbleStyles, layouts, tvModes, contrasts, readAppearance, withChoice, effectiveLayout, appearanceKey, type Appearance } from "./appearance";
 import { attachTouchScroll, type Box } from "./touch-scroll";
 import { joinPath, parentPath, isFolder, sortEntries } from "./files";
 import { updateDictation, restoreDictation, bindDictation } from "./dictation";
 import { readGameContext, withGameContext, gameScreenshots } from "./game-context";
 import { startRepairPolling } from "./launch-repair";
 import { RepairPanel } from "./repair-panel";
+import { scenarios, withScenario, addFavourite, runPrompt, readOnboarding, onboardingKey } from "./assist";
+import { AnswerBody } from "./answer";
+import { Onboarding } from "./onboarding";
+import { Action, GameCheckbox, Hint } from "./controls";
+import { AutoApprove } from "./auto-approve";
+import { bumperTab, createHoldToTalk, isSend, isTalk, readHand } from "./input";
+import { ToolsPanel, loadRecovery, type Recovery } from "./tools-panel";
+import { planVoiceCommand, lastUserText, type CommandPlan } from "./voice-command";
+import { phoneCall, phoneStore } from "./phone-client";
+import { appendDrafts } from "./phone";
 
 type Attachment={id:string;name:string;preview:string;available:boolean;kind:"image"|"file"};
 type Item = {id:string;role:"user"|"assistant"|"tool";text:string;textEn?:string;attachments?:Attachment[]};
@@ -30,7 +40,8 @@ type DeviceEvent={id:number;kind:string;title:string;host:string;at:number;summa
 type Share={fingerprints?:string[];sshActive:boolean;user:string;hostname:string;addresses:string[];keys:number;codex:boolean;snippet:string;enableHint:string};
 type Check={name:string;ok:boolean;detail:string};
 type Model = {id:string;name:string;efforts:{id:string;name:string}[];defaultEffort:string;tiers:string[]};
-type Snapshot = {uiLanguage?:UILanguage;historyWarning?:string;hasOlderMessages?:boolean;ready:boolean;status:string;provider:string;account?:{email?:string;planType?:string}|null;loginPending?:boolean;remoteHost?:string;sshHosts:string[];threads:{id:string;name:string;updatedAt:number;running?:boolean}[];runningCount?:number;approvals?:Approval[];retryIn?:number;allTasks?:TaskRow[];loadedModels?:number;readOnly?:boolean;watchHosts?:string[];watchStatus?:Record<string,string>;recentEvents?:DeviceEvent[];customProviders?:{id:string;name:string;baseUrl:string}[];presets?:{name:string;url:string}[];threadId:string;messages:Item[];active:boolean;models:Model[];model:string;effort:string;tier:string;screenshots:Media[];videos:Media[];outbox:QueueJob[];queueTotal?:number;speechVersion?:number;speechReady?:boolean;voiceId?:string;voiceState:string;voiceText:string;voiceError:string};
+type Snapshot = {uiLanguage?:UILanguage;historyWarning?:string;hasOlderMessages?:boolean;ready:boolean;status:string;provider:string;account?:{email?:string;planType?:string}|null;loginPending?:boolean;remoteHost?:string;sshHosts:string[];threads:{id:string;name:string;updatedAt:number;running?:boolean}[];runningCount?:number;approvals?:Approval[];retryIn?:number;allTasks?:TaskRow[];loadedModels?:number;readOnly?:boolean;autoApprove?:boolean;watchHosts?:string[];watchStatus?:Record<string,string>;recentEvents?:DeviceEvent[];customProviders?:{id:string;name:string;baseUrl:string}[];presets?:{name:string;url:string}[];threadId:string;messages:Item[];active:boolean;models:Model[];model:string;effort:string;tier:string;screenshots:Media[];videos:Media[];outbox:QueueJob[];queueTotal?:number;speechVersion?:number;speechReady?:boolean;voiceId?:string;voiceState:string;voiceText:string;voiceError:string;voiceCommand?:string|null;noiseFilter?:boolean;autoApproveRemaining?:number|null;autoApproveFull?:boolean|null;autoApproveDefault?:boolean;autoApproveMinutes?:number|null};
+type VoiceResult={voiceState:string;voiceText?:string;voiceId?:string;voiceCommand?:string|null};
 const snapshot=callable<[],Snapshot>("get_snapshot");
 const refresh=callable<[],Snapshot>("refresh");
 const saveInterfaceLanguage=callable<[language:UILanguage],{uiLanguage:UILanguage}>("set_interface_language");
@@ -45,10 +56,12 @@ const sendContext=(value:Snapshot):SendContext=>({provider:value.provider,host:v
 const sendMessage=callable<[text:string,images:string[],model:string,effort:string,tier:string,expected:SendContext],{queued:boolean;threadId?:string}>("send_message");
 const retry=callable<[id:string],unknown>("retry");
 const stop=callable<[],unknown>("stop");
-const gameVoice=callable<[language:string,silence:number],{voiceState:string;voiceText?:string;voiceId?:string}>("voice");
+const gameVoice=callable<[language:string,silence:number],VoiceResult>("voice");
+const stopGameVoice=callable<[],VoiceResult>("voice_stop");
+const cancelGameVoice=callable<[],VoiceResult>("voice_cancel");
+const speechCall=callable<[action:string,text?:string],{speaking:boolean;error:string}>("speech");
+const setNoiseFilter=callable<[value:boolean],unknown>("noise_filter");
 const videoFrames=callable<[path:string],{frames:Media[]}>("video_frames");
-const accountLogin=callable<[],{opened:boolean;url:string;userCode?:string}>("account_login");
-const accountCancelLogin=callable<[],unknown>("account_cancel_login");
 const accountLogout=callable<[],unknown>("account_logout");
 const remoteHost=callable<[host:string],Snapshot>("remote_host");
 const setProvider=callable<[provider:string],Snapshot>("set_provider");
@@ -57,6 +70,7 @@ const updateClient={
  status:callable<[],UpdateState>('update_status'),check:callable<[],UpdateState>('update_check'),
  configure:callable<[automatic:boolean,channel:string],UpdateState>('update_preferences'),
  begin:callable<[version:string,workspaceClean:boolean],UpdateState>('update_begin'),
+ rollback:callable<[version:string,workspaceClean:boolean],UpdateState>('update_rollback'),
  acknowledge:callable<[version:string],unknown>('update_ack')
 };
 const pollEvents=callable<[since:number|null],{uiLanguage?:UILanguage;latest:number;notifications:{id:number;kind:string;title:string;host:string;summary?:string;threadId?:string}[]}>("poll_events");
@@ -64,6 +78,8 @@ const approve=callable<[id:string,decision:string],unknown>("approve");
 const diagnose=callable<[],{checks:Check[]}>("diagnose");
 const watchHosts=callable<[hosts:string[]],unknown>("watch");
 const setReadOnly=callable<[value:boolean],unknown>("read_only");
+const setAutoApprove=callable<[value:boolean],unknown>("auto_approve");
+const setApproveOptions=callable<[full?:boolean|null,minutes?:number|null],unknown>("auto_approve_options");
 const queueFront=callable<[id:string],unknown>("queue_front");
 const queueRemove=callable<[id:string],unknown>("queue_remove");
 const fileList=callable<[path:string,host?:string],{path:string;entries:string[];host:string}>("file_list");
@@ -81,9 +97,6 @@ const providerNames:Record<string,string>={codex:"Codex · ChatGPT",claude:"Clau
 const drafts=createDraftStore(localStorage);
 const viewGate=createViewGate();
 const readPolledSnapshot=createSnapshotReader(snapshot);
-function Action({children,onClick,disabled=false,primary=false,recording=false,selected}:{children:ReactNode;onClick:()=>void;disabled?:boolean;primary?:boolean;recording?:boolean;selected?:boolean}) {
- return <DialogButton className={"dai-button"+(primary?" dai-primary":"")+(recording?" dai-recording":"")+(selected?" dai-selected":"")} aria-pressed={selected} disabled={disabled} onClick={onClick}>{children}</DialogButton>;
-}
 function Segmented({label,value,options,onChange}:{label:string;value:string;options:readonly {id:string;name:string}[];onChange:(id:string)=>void}){
  return <div className="dai-field"><span className="dai-label">{label}</span><Focusable className="dai-segmented" flow-children="horizontal">{options.map(option=><Action key={option.id} selected={value===option.id} onClick={()=>onChange(option.id)}>{t(option.name)}</Action>)}</Focusable></div>;
 }
@@ -91,9 +104,6 @@ function MessageAttachments({items}:{items:Attachment[]}){
  return <div className="dai-message-attachments">{items.map(item=><div className="dai-message-attachment" key={item.id}>
   {item.preview?<DialogButton className="dai-image-button" onClick={()=>showModal(<ConfirmModal strTitle={item.name.length>48?item.name.slice(0,45)+"…":item.name} strOKButtonText={t("Закрыть")} bAlertDialog><img className="dai-image-expanded" style={{display:"block",maxWidth:"100%",maxHeight:"55vh",width:"auto",height:"auto",objectFit:"contain",margin:"auto"}} src={item.preview} alt={item.name}/></ConfirmModal>)}><img src={item.preview} alt={item.name}/></DialogButton>:<span className="dai-muted">📎 {item.name} · {item.kind==="image"?t("изображение недоступно"):t("файл")}</span>}
  </div>)}</div>;
-}
-function GameCheckbox({checked,onChange}:{checked:boolean;onChange:()=>void}){
- return <div className="dai-game-check" role="checkbox" aria-checked={checked} aria-label={t("Игра")}><DialogButton className="dai-button" onClick={onChange}><span className="dai-check-box" aria-hidden="true">{checked?"✓":""}</span>{t("Игра")}</DialogButton></div>;
 }
 function Choice({label,value,options,onChange,disabled=false}:{label:string;value:string;options:{data:string;label:string}[];onChange:(value:string)=>void;disabled?:boolean}) {
  return <div className="dai-field"><span className="dai-label">{label}</span><Dropdown menuLabel={label} selectedOption={value} rgOptions={options} disabled={disabled||!options.length} strDefaultLabel={t("Выберите…")} onChange={item=>onChange(String(item.data))}/></div>;
@@ -103,7 +113,12 @@ function Choice({label,value,options,onChange,disabled=false}:{label:string;valu
 const dictationKey="deck-ai-dictation-v1";
 const historySnapshots=new Map<string,Snapshot>();
 const historyKey=(s:Pick<Snapshot,"provider"|"remoteHost"|"threadId">)=>JSON.stringify([s.provider,s.remoteHost||"",s.threadId]);
-const session={snapshot:null as Snapshot|null,attachments:new Map<string,Media[]>(),voiceText:"",voiceError:"",discardedVoice:localStorage.getItem("deck-ai-discarded-voice")||"",finishedVoice:"",dictation:restoreDictation(localStorage.getItem(dictationKey))};
+const session={snapshot:null as Snapshot|null,attachments:new Map<string,Media[]>(),voiceText:"",voiceError:"",discardedVoice:localStorage.getItem("deck-ai-discarded-voice")||"",finishedVoice:"",speaking:"",recovery:null as Recovery|null,recoveryChecked:false,recoveryHidden:false,commandVoice:localStorage.getItem("deck-ai-voice-command")||"",dictation:restoreDictation(localStorage.getItem(dictationKey))};
+// Text sent from the phone is appended to the current draft and never sent.
+phoneStore.connect({
+ ready:()=>!!session.snapshot&&!["recording","stopping","processing"].includes(session.snapshot.voiceState),
+ append:texts=>{const owner=draftOwner(session.snapshot);drafts.write(owner,appendDrafts(drafts.read(owner),texts));}
+});
 const attachmentListeners=new Set<(thread:string,items:Media[])=>void>();
 function publishAttachments(thread:string,items:Media[]){
  if(items.length)session.attachments.set(thread,items);else session.attachments.delete(thread);
@@ -145,6 +160,22 @@ function useGameContextEnabled(){
  };
  return [enabled,toggle] as const;
 }
+const onboardingListeners=new Set<(step:number|null)=>void>();
+function useOnboarding(){
+ const [step,setStep]=useState(()=>readOnboarding(localStorage.getItem(onboardingKey)));
+ useEffect(()=>{onboardingListeners.add(setStep);return()=>{onboardingListeners.delete(setStep);};},[]);
+ return [step,(next:number|null)=>{
+  localStorage.setItem(onboardingKey,next===null?"done":String(next));
+  onboardingListeners.forEach(listener=>listener(next));
+ }] as const;
+}
+const preferenceListeners=new Set<(key:string,value:string)=>void>();
+function usePreference(key:string){
+ const [value,setValue]=useState(()=>localStorage.getItem(key)||"");
+ useEffect(()=>{const receive=(changed:string,next:string)=>{if(changed===key)setValue(next);};preferenceListeners.add(receive);return()=>{preferenceListeners.delete(receive);};},[key]);
+ return [value,(next:string)=>{localStorage.setItem(key,next);preferenceListeners.forEach(listener=>listener(key,next));}] as const;
+}
+const handModes=[{id:"off",name:"Обычно"},{id:"left",name:"Левой"},{id:"right",name:"Правой"}] as const;
 const FULLSCREEN_PATH="/deck-ai";
 let panelMounted=0;
 const flag=(key:string,fallback:boolean)=>{const value=localStorage.getItem(key);return value===null?fallback:value==="on";};
@@ -182,7 +213,7 @@ function Panel({fullscreen=false,initialTab="chat"}:{fullscreen?:boolean;initial
  useEffect(()=>{let cancelled=false;void keyboardStatus().then(value=>{if(!cancelled)setPhysicalKeyboard(value);}).catch(()=>{});return()=>{cancelled=true;};},[tab]);
  useEffect(()=>{
   if(!fullscreen)return;
-  const change=(next:Tab)=>{setTab(next);setMediaOpen(false);setQueueOpen(false);};
+  const change=(next:Tab)=>{setTab(next);setMediaOpen(false);setQueueOpen(false);setToolsScreen("");};
   return workspace.subscribe(change);
  },[fullscreen]);
  const [draft,setDraft]=useState(()=>drafts.read(draftOwner(session.snapshot)));
@@ -195,6 +226,11 @@ function Panel({fullscreen=false,initialTab="chat"}:{fullscreen?:boolean;initial
  const [error,setError]=useState("");
  const [connectionError,setConnectionError]=useState("");
  const [notice,setNotice]=useState("");
+ const [copied,setCopied]=useState("");
+ const [setupService,setSetupService]=usePreference("deck-ai-setup-service");
+ const [handValue,setHand]=usePreference("deck-ai-one-hand");
+ const hand=readHand(handValue);
+ const [panelBumpers,setPanelBumpers]=usePreference("deck-ai-panel-bumpers");
  const [showLatest,setShowLatest]=useState(false);
  useEffect(()=>{if(!notice)return;const timer=setTimeout(()=>setNotice(""),4000);return()=>clearTimeout(timer);},[notice]);
  const [lang,setLang]=useState(()=>localStorage.getItem("codex-game-voice")||"ru");
@@ -214,18 +250,22 @@ function Panel({fullscreen=false,initialTab="chat"}:{fullscreen?:boolean;initial
  },[]);
  const [shot,setShot]=useState("");const [video,setVideo]=useState("");
  const [key,setKey]=useState("");const [host,setHost]=useState("");
- const [loginUrl,setLoginUrl]=useState("");
  const [historyQuery,setHistoryQuery]=useState("");
  const [notify,setNotify]=useState(()=>flag("deck-ai-notify",true));
  const [autoSend,setAutoSend]=useState(()=>flag("deck-ai-auto-send",false));
  const [countdown,setCountdown]=useState<number|null>(null);
  const pendingAuto=useRef<{owner:string;text:string}|null>(null);
  const countdownDraft=useRef<{owner:string;text:string}|null>(null);
- const [quickOpen,setQuickOpen]=useState(false);
+ const [moreOpen,setMoreOpen]=useState(false);
+ const [accurate,setAccurate]=useState(()=>flag("deck-ai-voice-accurate",true));
  const [quickSource,setQuickSource]=useState<string|null>(()=>localStorage.getItem("deck-ai-quick"));
  const quickActions=parseQuickActions(quickSource);
  const autoSendRef=useRef(autoSend);autoSendRef.current=autoSend;
  const [confirmApproval,setConfirmApproval]=useState("");
+ const micTake=useRef("");
+ const [onboarding,setOnboarding]=useOnboarding();
+ // The conversation follows its tail.
+ useEffect(()=>{const el=chatRef.current;if(el&&followTail.current)el.scrollTop=el.scrollHeight;},[data?.messages,tab,onboarding]);
  const [filesOpen,setFilesOpen]=useState(false);
  const [folder,setFolder]=useState("~");
  const [folderHost,setFolderHost]=useState("");
@@ -236,7 +276,24 @@ function Panel({fullscreen=false,initialTab="chat"}:{fullscreen?:boolean;initial
  const updateDirty=!!file&&fileText!==file.text||images.length>0||countdown!==null;
  useEffect(()=>{const id=updateView.current;updateStore.block(id,updateDirty);return()=>updateStore.block(id,false);},[updateDirty]);
 
- const [speaking,setSpeaking]=useState("");
+ const [speaking,updateSpeaking]=useState(session.speaking);
+ const setSpeaking=(id:string)=>{session.speaking=id;updateSpeaking(id);};
+ useEffect(()=>{
+  if(!speaking)return;
+  const timer=setInterval(()=>void speechCall("status").then(result=>{if(!result.speaking){setSpeaking("");if(result.error)setError(result.error);}}).catch(()=>{}),1000);
+  return()=>clearInterval(timer);
+ },[speaking]);
+ const [toolsScreen,setToolsScreen]=useState("");
+ const [recovery,updateRecovery]=useState(session.recovery);
+ const [recoveryHidden,setRecoveryHidden]=useState(session.recoveryHidden);
+ const setRecovery=(value:Recovery)=>{session.recovery=value;updateRecovery(value);};
+ useEffect(()=>{
+  if(session.recoveryChecked)return;
+  session.recoveryChecked=true;
+  void loadRecovery().then(setRecovery).catch(()=>{session.recoveryChecked=false;});
+ },[]);
+ const pendingCommand=useRef<(CommandPlan&{owner:string})|null>(null);
+ const [commandTick,setCommandTick]=useState(0);
  const touchAnchor=useRef<HTMLSpanElement>(null);
  useEffect(()=>{
   const root=touchAnchor.current?.closest(".dai-root") as HTMLElement|null;
@@ -289,6 +346,14 @@ function Panel({fullscreen=false,initialTab="chat"}:{fullscreen?:boolean;initial
    const existing=drafts.read(nextOwner).trimEnd();
    drafts.write(nextOwner,(existing?existing+" ":"")+next.voiceText.trim()+" ");
   }
+  const command=planVoiceCommand({voiceCommand:next.voiceCommand,voiceState:next.voiceState,voiceId:next.voiceId,voiceText:next.voiceText,handled:session.commandVoice,discarded:session.discardedVoice,session:session.dictation,owner:draftId.current,draft:drafts.read(draftId.current)});
+  if(command){
+   // Recorded before acting: polls and the second view must never repeat it.
+   session.commandVoice=command.id;localStorage.setItem("deck-ai-voice-command",command.id);
+   pendingAuto.current=null;countdownDraft.current=null;setCountdown(null);
+   if(command.draft!==null){drafts.write(draftId.current,command.draft);setDraft(command.draft);}
+   if(command.action!=="clear"&&command.action!=="none"){pendingCommand.current={...command,owner:draftId.current};setCommandTick(value=>value+1);}
+  }
   if(next.voiceError&&next.voiceError!==lastVoiceError.current){lastVoiceError.current=next.voiceError;session.voiceError=next.voiceError;setError(next.voiceError);}
  },[]);
  const load=useCallback(async()=>{
@@ -297,7 +362,6 @@ function Panel({fullscreen=false,initialTab="chat"}:{fullscreen?:boolean;initial
   try{const next=await readPolledSnapshot(revision,voicePolling?440:2350);if(mounted.current&&viewGate.current(revision)){accept(next);setConnectionError("");}}catch{if(mounted.current&&viewGate.current(revision))setConnectionError(t("Связь с Deck AI прервалась. Повторяю подключение…"));}finally{inFlight.current=false;}
  },[accept,voicePolling]);
  useEffect(()=>{mounted.current=true;void load();const timer=setInterval(()=>void load(),voicePolling?500:2500);return()=>{mounted.current=false;clearInterval(timer);};},[load,voicePolling]);
- useEffect(()=>{const el=chatRef.current;if(el&&followTail.current)el.scrollTop=el.scrollHeight;},[data?.messages,tab]);
  const editDraft=(value:string,owner=draftId.current)=>{
   if(owner===draftId.current){pendingAuto.current=null;countdownDraft.current=null;setCountdown(null);}
   drafts.write(owner,value);
@@ -312,24 +376,40 @@ function Panel({fullscreen=false,initialTab="chat"}:{fullscreen?:boolean;initial
   session.discardedVoice=data?.voiceId||"";
   localStorage.setItem("deck-ai-discarded-voice",session.discardedVoice);
   if(data?.voiceText){lastVoice.current=data.voiceText;session.voiceText=data.voiceText;}
-  editDraft("");setNotice(t("Поле сообщения очищено"));
+  editDraft("");
  };
- const toggleVoice=async()=>{
-  if(voiceStarting)return;
-  setVoiceStarting(true);setError("");
-  const stopping=recording;
+ const voiceBusy=useRef(false);
+ const voiceAction=async(stopping:boolean,silence=autoSend?2.5:0)=>{
+  if(voiceBusy.current)return;
+  voiceBusy.current=true;setVoiceStarting(true);setError("");
   try{
    // RU/EN use the streaming recognizer: no second, blocking model pass.
-   const result=await gameVoice(lang==="ru"?"ru-fast":lang==="en"?"en-fast":lang,stopping||!autoSend?0:2.5);
+   const result=stopping?await stopGameVoice():await gameVoice(!accurate&&(lang==="ru"||lang==="en")?lang+"-fast":lang,silence);
    const latest=session.snapshot;
-   if(stopping&&latest){
+   if(stopping&&latest&&accurate){accept({...latest,...result,voiceText:result.voiceCommand?result.voiceText||"":result.voiceText||latest.voiceText});}
+   else if(stopping&&latest){
     session.finishedVoice=latest.voiceId||"";
     accept({...latest,...result,voiceState:(result.voiceText||latest.voiceText)?"done":result.voiceState});
    }else if(latest){session.finishedVoice="";accept({...latest,...result,voiceText:""});}
    void load();
   }catch(e){setError(t("Не удалось завершить диктовку: ")+String(e));}
-  finally{setVoiceStarting(false);}
+  finally{voiceBusy.current=false;setVoiceStarting(false);}
  };
+ const toggleVoice=()=>voiceAction(recording);
+ const cancelVoice=()=>{session.discardedVoice=data?.voiceId||"";localStorage.setItem("deck-ai-discarded-voice",session.discardedVoice);pendingAuto.current=null;void cancelGameVoice().then(()=>load()).catch(e=>setError(t("Не удалось завершить диктовку: ")+String(e)));};
+ // The silence limit ends a recording whose button release never arrived.
+ const voiceRef=useRef(voiceAction);voiceRef.current=voiceAction;
+ const autoSendSilence=useRef(autoSend);autoSendSilence.current=autoSend;
+ const holdRef=useRef<ReturnType<typeof createHoldToTalk>|null>(null);
+ if(!holdRef.current)holdRef.current=createHoldToTalk({
+  recording:()=>session.snapshot?.voiceState==="recording",
+  start:()=>voiceRef.current(false,autoSendSilence.current?2.5:4),
+  stop:()=>voiceRef.current(true)
+ });
+ const hold=holdRef.current;
+ useEffect(()=>()=>hold.cancel(),[]);
+ const toggleAutoApprove=()=>void run(async()=>{await setAutoApprove(!data?.autoApprove);accept(await snapshot());});
+ const applyAuto=(work:()=>Promise<unknown>)=>void run(async()=>{await work();accept(await snapshot());});
  const currentGame=()=>readGameContext({appId:Router.MainRunningAppID,overview:id=>window.appStore?.GetAppOverviewByAppID(id),player:()=>window.friendStore?.GetFriendState(window.friendStore.currentUserSteamID)});
  const game=currentGame();
  const currentScreenshots=gameScreenshots(data?.screenshots||[],game);
@@ -344,7 +424,7 @@ function Panel({fullscreen=false,initialTab="chat"}:{fullscreen?:boolean;initial
    if(draftId.current===sentThread)setDraft("");
   }
   if(session.attachments.get(sentThread)===sentAttachments)publishAttachments(sentThread,[]);
-  setNotice(t("Запрос принят · в очереди"));followTail.current=true;accept(await snapshot());
+  followTail.current=true;accept(await snapshot());
  });
  const submitRef=useRef(submit);submitRef.current=submit;
  useEffect(()=>{
@@ -365,8 +445,36 @@ function Panel({fullscreen=false,initialTab="chat"}:{fullscreen?:boolean;initial
   const timer=setTimeout(()=>setCountdown(value=>value===null?null:value-1),1000);
   return()=>clearTimeout(timer);
  },[countdown]);
- const quick=(text:string)=>void run(async()=>{if(!data)return;await sendMessage(text,[],model?.id||"",effort,tier,sendContext(data));setNotice(t("Запрос принят · в очереди"));setQuickOpen(false);followTail.current=true;accept(await snapshot());});
+ const quick=(text:string)=>void run(async()=>{if(!data)return;await sendMessage(text,[],model?.id||"",effort,tier,sendContext(data));followTail.current=true;accept(await snapshot());});
  const ro=!!data?.readOnly;
+ const phrases=quickSource===null?quickActions.map(([label,text]):[string,string]=>[t(label),t(text)]):quickActions;
+ const saveFavourite=()=>{
+  const result=addFavourite(phrases,draft);
+  if("error" in result){
+   setError(result.error==="full"?t("Избранное заполнено: не больше восьми фраз. Уберите лишнюю в настройках."):result.error==="long"?t("Фраза слишком длинная для избранного (больше 2000 знаков)."):result.error==="exists"?t("Эта фраза уже в избранном."):t("Сначала введите или продиктуйте фразу."));return;
+  }
+  setQuickSource(result.source);localStorage.setItem("deck-ai-quick",result.source);
+ };
+ const fillScenario=(prompt:string)=>{setMoreOpen(false);editDraft(withScenario(draft,t(prompt),currentGame()?.name||""));};
+ const scenarioButtons=()=><Focusable className="dai-quick dai-scenarios" flow-children="grid">{scenarios.map(item=><Action key={item.id} disabled={recording||voiceProcessing} onClick={()=>fillScenario(item.prompt)}>{t(item.label)}</Action>)}</Focusable>;
+ const agent=data?.provider==="codex"||data?.provider==="claude";
+ // An ordinary chat message: the agent applies its usual permission checks.
+ const runCommand=(command:string)=>{
+  const ask=()=>quick(runPrompt(t("Выполни эту команду и покажи результат. Не меняй её; если она опасна, сначала объясни риск."),command));
+  if(session.snapshot?.autoApprove){ask();return;}
+  showModal(<ConfirmModal strTitle={t("Попросить агента выполнить команду?")} strDescription={t("Агент получит эту команду. Если нужно разрешение, появится обычный запрос подтверждения.")} strOKButtonText={t("Отправить")} strCancelButtonText={t("Отмена")} onOK={ask}><pre style={{maxHeight:"30vh",overflow:"auto",whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{command}</pre></ConfirmModal>);
+ };
+ // A test take is marked discarded at once, so it never reaches the draft.
+ const micCheck=()=>void (async()=>{
+  if(recording){await voiceAction(true);return;}
+  micTake.current="";
+  await voiceAction(false,2.5);
+  const id=session.snapshot?.voiceId||"";
+  micTake.current=id;session.discardedVoice=id;localStorage.setItem("deck-ai-discarded-voice",id);
+ })();
+ const changeLanguage=async(value:UILanguage)=>{const result=await saveInterfaceLanguage(value);setUILanguage(result.uiLanguage);accept(await snapshot());};
+ const closeSetup=()=>{if(recording)cancelVoice();micTake.current="";setOnboarding(null);};
+ const openSetup=(service="")=>{setSetupService(service);setOnboarding(service?1:0);setToolsScreen("");setTab("chat");};
  const filesStale=(file?.host??folderHost)!==(data?.remoteHost||"");
  const names:Record<string,string>={...providerNames,...Object.fromEntries((data?.customProviders||[]).map(c=>[c.id,c.name]))};
  const isCustom=!!data?.customProviders?.some(c=>c.id===data.provider);
@@ -374,7 +482,7 @@ function Panel({fullscreen=false,initialTab="chat"}:{fullscreen?:boolean;initial
  const decide=(item:Approval,decision:string)=>void run(async()=>{
   // Allowing runs a command on the machine: require a second, deliberate press.
   if(decision!=="decline"&&confirmApproval!==item.key){setConfirmApproval(item.key);setNotice(t("Нажмите «Разрешить» ещё раз, чтобы подтвердить"));return;}
-  setConfirmApproval("");await approve(item.key,decision);setNotice(decision==="decline"?t("Отклонено"):t("Разрешено"));accept(await snapshot());
+  setConfirmApproval("");await approve(item.key,decision);setNotice("");accept(await snapshot());
  });
  const openFolder=(path:string)=>void run(async()=>{const result=await fileList(path,data?.remoteHost||"");setFolder(result.path);setFolderHost(result.host);setEntries(sortEntries(result.entries));setFile(null);});
  const openFile=(path:string)=>void run(async()=>{const result=await fileRead(path,folderHost);setFile(result);setFileText(result.text);});
@@ -392,16 +500,44 @@ function Panel({fullscreen=false,initialTab="chat"}:{fullscreen?:boolean;initial
   <Action primary disabled={busy||ro||data?.active} onClick={startChat}><Icon name="plus"/>{t("Новый чат")}</Action>
   {sortedThreads.map(thread=><div className={"dai-history-item "+(thread.id===data?.threadId?"selected":"")+(thread.running?" running":"")} key={thread.id}><Action disabled={busy||(data?.active&&thread.id!==data.threadId&&!data.remoteHost)} onClick={()=>chooseThread(thread.id)}><span>{thread.running&&<span className="dai-dot working" aria-label={t("Выполняется")}/>}{thread.name||t("Новый чат")}</span></Action></div>)}
  </div></GameScroll>:null;
- const speak=(id:string,text:string)=>{
-  const synth=(window as unknown as {speechSynthesis?:SpeechSynthesis}).speechSynthesis;
-  if(!synth)return;
-  if(speaking===id){synth.cancel();setSpeaking("");return;}
-  synth.cancel();
-  const utterance=new SpeechSynthesisUtterance(text.slice(0,4000));
-  utterance.lang=/[а-яё]/i.test(text)?"ru-RU":"en-US";
-  utterance.onend=utterance.onerror=()=>setSpeaking("");
-  setSpeaking(id);synth.speak(utterance);
+ // Voice "отправь" / "повтори": run once the panel is free.
+ useEffect(()=>{
+  const pending=pendingCommand.current;
+  if(!pending||busy||actionLock.current)return;
+  if(pending.owner!==draftId.current||drafts.read(pending.owner)!==pending.draft){pendingCommand.current=null;return;}
+  if(pending.action==="send"){if(draft!==pending.draft)return;pendingCommand.current=null;submit();return;}
+  pendingCommand.current=null;
+  const last=lastUserText(data?.messages||[]);
+  if(last&&!ro)quick(last);else setNotice(t(ro?"Режим только чтения: отправка, подтверждения и правки отключены.":"Нет сообщения, которое можно повторить."));
+ },[commandTick,busy,draft]);
+ const autoMinutes=Math.max(1,Math.ceil((data?.autoApproveRemaining||0)/60));
+ const autoLabel=data?.autoApprove?t(data.autoApproveFull?"⚡ Всё":"⚡ Авто")+(data.autoApproveRemaining?t(" · {0} мин",autoMinutes):""):"";
+ const askBeforeDelete=async()=>{await setApproveOptions(false,null);accept(await snapshot());};
+ // Said once: delete-without-asking is on although nobody ticked it.
+ useEffect(()=>{
+  if(!data?.autoApproveDefault||flag("deck-ai-approve-default-seen",false))return;
+  localStorage.setItem("deck-ai-approve-default-seen","on");
+  if(setupOpen)return;  // the first setup screen shows it in place
+  toaster.toast({title:"Deck AI",body:t("«Подтверждать всё» включено по умолчанию: агент без вопросов может удалять игры, файлы и сохранения и форматировать накопители. Вернуть удалённое нельзя."),duration:15000,critical:true});
+ },[data?.autoApproveDefault]);
+ const openTools=(screen:string)=>{setToolsScreen(screen);setMoreOpen(false);setMediaOpen(false);setQueueOpen(false);if(screen)setTab("chat");if(screen==="check"){session.recoveryHidden=true;setRecoveryHidden(true);}};
+ const screenShot=game?currentScreenshots[0]:data?.screenshots[0];
+ const askScreen=()=>{
+  if(!screenShot){setNotice(t("Сделайте скриншот в игре: Steam + R1. Он появится здесь."));return;}
+  const attached=session.attachments.get(draftId.current)||[];
+  if(!appendAttachments(attached,[screenShot]).added&&!attached.some(item=>item.path===screenShot.path)){attachMedia([screenShot]);return;}
+  attachMedia([screenShot]);setMoreOpen(false);
+  editDraft(withScenario(draft,t("Что на этом снимке экрана? Объясни, что происходит и что мне делать дальше.")));
  };
+ const toggleNoise=()=>void run(async()=>{await setNoiseFilter(!data?.noiseFilter);accept(await snapshot());});
+ const speak=(id:string,text:string)=>void (async()=>{
+  setError("");
+  try{
+   if(speaking===id){setSpeaking("");await speechCall("stop");return;}
+   const result=await speechCall("start",text);
+   setSpeaking(result.speaking?id:"");if(result.error)setError(result.error);
+  }catch(e){setSpeaking("");setError(String(e));}
+ })();
  const copyMessage=(text:string)=>void run(async()=>{
   const doc=chatRef.current?.ownerDocument||document;
   try{await doc.defaultView!.navigator.clipboard.writeText(text);}
@@ -411,7 +547,7 @@ function Panel({fullscreen=false,initialTab="chat"}:{fullscreen?:boolean;initial
    try{if(!doc.execCommand("copy"))throw new Error(t("Не удалось скопировать. Выделите текст сообщения для копирования."));}
    finally{field.remove();focused?.focus();}
   }
-  setNotice(t("Текст скопирован"));
+  setCopied(text);
  });
  const jumpToLatest=()=>{followTail.current=true;setShowLatest(false);const el=chatRef.current;if(el)el.scrollTop=el.scrollHeight;};
  const settings=(id:string,depth:string,speed:string)=>void run(async()=>{await saveSettings(id,depth,speed);accept(await snapshot());});
@@ -423,33 +559,66 @@ function Panel({fullscreen=false,initialTab="chat"}:{fullscreen?:boolean;initial
   setImages(result.images);setMediaOpen(false);
  };
  const attach=(media?:Media)=>{if(media)attachMedia([media]);};
- const signIn=()=>void run(async()=>{const result=await accountLogin();setLoginUrl(result.url+(result.userCode?t(" · Код: ")+result.userCode:""));setNotice(result.opened?t("Откройте страницу входа и завершите авторизацию."):t("Ссылка для входа показана ниже."));accept(await snapshot());});
  const disconnect=!data?.ready;
- return <Focusable style={{"--dai-text-scale":textScale} as CSSProperties} data-text-scale={textScale} data-language={uiLanguage} data-theme={appearance.theme} data-density={appearance.density} data-bubbles={appearance.bubbles} data-layout={layout} data-brand="midnight" className={"dai-root"+(fullscreen?" dai-fullscreen":"")} onSecondaryButton={()=>{if(tab==="chat"&&!busy)void toggleVoice();}} onSecondaryActionDescription={tab==="chat"?(recording?t("Стоп"):t("Голос")):undefined} onCancel={event=>{
-  if(queueOpen){event.stopPropagation();setQueueOpen(false);}
+ const setupOpen=!!data&&onboarding!==null;
+ const composing=!setupOpen&&tab==="chat"&&!toolsScreen&&!queueOpen&&!mediaOpen&&!moreOpen;
+ const canSend=composing&&!busy&&!disconnect&&!ro&&!recording&&!voiceProcessing&&!!draft.trim();
+ const tabOrder:Tab[]=["chat","history","repair","settings"];
+ const showTab=(next:Tab)=>{setTab(next);setMediaOpen(false);setQueueOpen(false);setToolsScreen("");};
+ const reconnect=()=>void run(async()=>{accept(await refresh());});
+ const queued=data?.queueTotal??data?.outbox.length??0;
+ type Status={text:string;tone?:"bad"|"working";action?:()=>void;hint?:string};
+ const status:Status=tab!=="repair"&&(error||connectionError)?{text:systemText(error||connectionError),tone:"bad",action:()=>{setError("");setConnectionError("");},hint:"✕"}
+  :!data?{text:t("Подключение…")}
+  :countdown!==null?{text:t("Отправка через ")+countdown+t(" с"),tone:"working",action:()=>setCountdown(null),hint:t("Отменить")}
+  :!data.ready?{text:data.retryIn?t("Нет связи · повтор через {0} с",data.retryIn):systemText(data.status)||t("Нет соединения"),tone:"bad",action:reconnect,hint:t("Подключиться")}
+  :notice?{text:systemText(notice)}
+  :data.historyWarning?{text:systemText(data.historyWarning),tone:"bad",action:reconnect,hint:t("Повторить")}
+  :ro?{text:t("Режим только чтения")}
+  :data.outbox.some(job=>job.status==="recovering")?{text:t("Проверяю состояние отправленного запроса…"),tone:"working"}
+  :queued?{text:t("Очередь · ")+queued,tone:"working",action:()=>{setTab("chat");setToolsScreen("");setMoreOpen(false);setQueueOpen(true);},hint:"›"}
+  :!recoveryHidden&&recovery?.missing.length?{text:systemText(recovery.message),tone:"bad",action:()=>openTools("check"),hint:"›"}
+  :data.active?{text:t("Deck AI работает…"),tone:"working"}
+  :{text:tab==="repair"?t("Локальная диагностика"):gameStatus};
+ const statusBody=<><span className={"dai-dot "+(status.tone==="bad"?"offline":status.tone==="working"?"working":"")}/><span className="dai-status-text">{status.text}</span>{status.hint&&<b>{status.hint}</b>}{autoLabel&&<small className="dai-auto">{autoLabel}</small>}{data?.remoteHost&&<small>{data.remoteHost}</small>}</>;
+ const statusLine=<div className="dai-status" role={status.tone==="bad"?"alert":"status"}>{status.action?<DialogButton className="dai-button" onClick={status.action}>{statusBody}</DialogButton>:statusBody}</div>;
+ const bumpers=fullscreen||panelBumpers==="on"||hand!=="off";
+ const handlePad=(event:{detail:{button:number;is_repeat?:boolean};stopPropagation:()=>void})=>{
+  const {button,is_repeat}=event.detail;
+  if(is_repeat||setupOpen)return;
+  if(tab==="chat"&&isTalk(button,hand)){if(data&&!busy)hold.press();return;}
+  if(isSend(button,hand)){if(canSend){event.stopPropagation();submit();}return;}
+  // In the narrow panel only chat and history: other tabs would jump to full screen.
+  const next=bumpers&&!busy?bumperTab<Tab>(button,fullscreen?tabOrder:["chat","history"],tab):null;
+  if(next){event.stopPropagation();showTab(next);}
+ };
+ const tabBar=<Focusable className="dai-tabs" flow-children="horizontal" role="tablist" aria-label="Deck AI">
+   {([["chat",t("Чат"),<Icon name="chat"/>],["history",t("История"),<Icon name="history"/>],["repair",t("Ремонт"),<Icon name="game"/>],["settings",t("Настройки"),<Icon name="settings"/>]] as const).map(([id,label,icon])=><div key={id} role="tab" aria-selected={tab===id} className={"dai-tab "+(tab===id?"selected":"")}><Action disabled={busy} label={label} onClick={()=>{if((id==="settings"||id==="repair")&&!fullscreen)openFullscreen(id);else showTab(id);}}>{icon}<span>{label}</span></Action></div>)}
+   {!fullscreen&&<div className="dai-tab dai-tab-expand"><Action disabled={busy} onClick={()=>openFullscreen(tab)} label={t("На весь экран")}><Icon name="expand"/></Action></div>}
+  </Focusable>;
+ return <Focusable style={{"--dai-text-scale":appearance.tv==="on"?Math.max(1,textScale)*1.3:textScale} as CSSProperties} data-text-scale={textScale} data-language={uiLanguage} data-theme={appearance.theme} data-density={appearance.density} data-bubbles={appearance.bubbles} data-layout={layout} data-tv={appearance.tv} data-contrast={appearance.contrast} data-brand="midnight" data-hand={hand} className={"dai-root"+(fullscreen?" dai-fullscreen":"")} onSecondaryButton={()=>{if(tab==="chat"&&!setupOpen&&!busy)hold.press();}} onSecondaryActionDescription={tab==="chat"&&!setupOpen?(recording?t("Стоп"):t("Голос")):undefined} onButtonUp={event=>{if(isTalk(event.detail.button,hand))hold.release();}} onOptionsButton={()=>{if(canSend)submit();}} onOptionsActionDescription={canSend?t("Отправить"):undefined} actionDescriptionMap={bumpers&&!setupOpen?{[GamepadButton.BUMPER_LEFT]:t("Вкладка ←"),[GamepadButton.BUMPER_RIGHT]:t("Вкладка →")}:undefined} onButtonDown={handlePad} onCancel={event=>{
+  if(setupOpen){event.stopPropagation();if((onboarding||0)>0){setSetupService("");setOnboarding(0);}else closeSetup();}
+  else if(toolsScreen&&tab==="chat"){event.stopPropagation();setToolsScreen(toolsScreen==="menu"?"":toolsScreen.startsWith("game:")?"games":"menu");}
+  else if(moreOpen){event.stopPropagation();setMoreOpen(false);}
+  else if(queueOpen){event.stopPropagation();setQueueOpen(false);}
   else if(mediaOpen){event.stopPropagation();setMediaOpen(false);}
   else if(fullscreen){event.stopPropagation();closeFullscreen();}
  }}><style>{css}</style><span ref={touchAnchor} hidden/>
   {fullscreen&&<Focusable className="dai-full-header" flow-children="horizontal">
-   <div className="dai-full-brand"><BrandLogo size={28}/><h1>Deck AI</h1><span>{tab==="repair"?t("Локальная диагностика"):disconnect?t("Нет соединения"):data?.active?t("Deck AI работает…"):gameStatus}</span></div>
-   <GameCheckbox checked={gameContextEnabled} onChange={toggleGameContext}/>
+   <div className="dai-full-brand"><BrandLogo size={28}/><h1>Deck AI</h1></div>
    <Action onClick={()=>closeFullscreen()}><Icon name="collapse"/>{t("В панель")}</Action>
    <Action onClick={()=>closeFullscreen(false)}><Icon name="back"/>{t("К игре")}</Action>
   </Focusable>}
-  <Focusable className="dai-tabs" flow-children="horizontal" role="tablist" aria-label="Deck AI">
-   {([["chat",t("Чат"),<Icon name="chat"/>],["history",t("История"),<Icon name="history"/>],["repair",t("Ремонт"),<Icon name="game"/>],["settings",t("Настройки"),<Icon name="settings"/>]] as const).map(([id,label,icon])=><div key={id} role="tab" aria-selected={tab===id} className={"dai-tab "+(tab===id?"selected":"")}><Action disabled={busy} onClick={()=>{if((id==="settings"||id==="repair")&&!fullscreen)openFullscreen(id);else{setTab(id);setMediaOpen(false);setQueueOpen(false);}}}>{icon}<span>{label}</span></Action></div>)}
-  </Focusable>
-  <div className="dai-viewbar"><div className="dai-status"><span className={"dai-dot "+(disconnect?"offline":data?.active?"working":"")}/><span>{!data?t("Подключение…"):data.ready?(data.active?t("Deck AI работает…"):gameStatus):(data.retryIn?t("Нет связи · повтор через {0} с",data.retryIn):t("Нет соединения"))}</span>{data?.remoteHost&&<small>{data.remoteHost}</small>}{!!data?.runningCount&&<small className="dai-running-count">{data.runningCount}{t(" в работе")}</small>}</div>{!fullscreen&&<GameCheckbox checked={gameContextEnabled} onChange={toggleGameContext}/>}{!fullscreen&&<Action disabled={busy} onClick={()=>openFullscreen(tab)}><Icon name="expand"/>{t("На весь экран")}</Action>}</div>
-  {tab!=="repair"&&(error||connectionError)&&<div className="dai-banner" role="alert"><span>{systemText(error||connectionError)}</span><Action onClick={()=>{setError("");setConnectionError("");}}>{t("Закрыть")}</Action></div>}
-  {tab!=="repair"&&!error&&!connectionError&&(data?.historyWarning||data?.ready===false)&&<div className="dai-banner" role="status"><span>{systemText(data.historyWarning||data.status)}</span><Action disabled={busy} onClick={()=>void run(async()=>{accept(await refresh());})}>{t("Повторить подключение")}</Action></div>}
-  {notice&&<div className="dai-notice" role="status">{systemText(notice)}</div>}
+  {setupOpen?<GameScroll key={"setup"+onboarding+setupService} className="dai-scroll dai-stack"><Onboarding step={onboarding!} service={setupService} onChange={next=>{setSetupService(next.service);setOnboarding(next.step);}} onClose={closeSetup} onLanguage={changeLanguage} onProvider={async provider=>{accept(await setProvider(provider));}} approveDefault={!!data?.autoApproveDefault} onAskBeforeDelete={askBeforeDelete} presets={data?.presets||[]} readOnly={ro} recording={recording} processing={voiceProcessing} heard={micTake.current&&data?.voiceId===micTake.current?data.voiceText:""} micError={error} onMic={micCheck}/></GameScroll>:<>
+  {tabBar}
+  {statusLine}
   <div className="dai-page" role="tabpanel" aria-label={tab==="chat"?t("Чат"):tab==="history"?t("История"):tab==="repair"?t("Ремонт"):t("Настройки")}>
   {tab==="repair"&&<GameScroll className="dai-scroll dai-stack"><RepairPanel copy={copyMessage}/></GameScroll>}
   {tab==="chat"&&<div className="dai-chat-layout">{sidebar}<div className={"dai-chat-main"+(data?.approvals?.length?" has-approvals":"")}>
-   {queueOpen?<GameScroll key="queue" ref={queueRef} className="dai-scroll dai-stack dai-queue-view"><div className="dai-stack-content">
+   {toolsScreen?<GameScroll key={"tools:"+toolsScreen} className="dai-scroll dai-stack"><ToolsPanel screen={toolsScreen} open={openTools} readOnly={ro} copy={copyMessage} askAgent={agent&&!disconnect?runCommand:undefined} recovery={recovery} setRecovery={setRecovery}/></GameScroll>:queueOpen?<GameScroll key="queue" ref={queueRef} className="dai-scroll dai-stack dai-queue-view"><div className="dai-stack-content">
     <Action onClick={()=>setQueueOpen(false)}>{t("← К сообщению")}</Action>
     <h3>{t("Очередь запросов · ")}{data?.queueTotal??data?.outbox.length??0}</h3>
-    <p className="dai-muted">{t("Ожидающие запросы ещё не отправлены. Запросы выполняются по очереди; занятый чат ждёт завершения текущего ответа.")}</p>
+    <Hint text={t("Ожидающие запросы ещё не отправлены. Запросы выполняются по очереди; занятый чат ждёт завершения текущего ответа.")}/>
     <p className="dai-muted">{t("В этом чате ожидают: ")}{queueCounts(data?.outbox||[],data?.threadId||"",data?.remoteHost||"").current}{t(". В других чатах: ")}{queueCounts(data?.outbox||[],data?.threadId||"",data?.remoteHost||"").other}.</p>
     {(data?.queueTotal||0)>(data?.outbox.length||0)&&<p className="dai-muted">{t("Показаны последние ")}{data?.outbox.length}{t(" запросов.")}</p>}
     {!data?.outbox.length&&<p className="dai-muted">{t("Очередь пуста.")}</p>}
@@ -480,41 +649,44 @@ function Panel({fullscreen=false,initialTab="chat"}:{fullscreen?:boolean;initial
     <Choice label={t("Видеозапись")} value={video} options={(data?.videos||[]).map(x=>({data:x.path,label:x.name}))} onChange={setVideo}/>
     <Action disabled={!video||busy} onClick={()=>void run(async()=>{const result=await videoFrames(video);attachMedia(result.frames);})}>{t("Добавить кадры из видео")}</Action>
     {!data?.screenshots.length&&!data?.videos.length&&<p className="dai-muted">{t("Сделайте скриншот в игре: Steam + R1. Он появится здесь.")}</p>}
-   </div></GameScroll>:<>
-    <Focusable className="dai-toolbar" flow-children="horizontal">
-     <Action disabled={busy||ro||data?.active} onClick={startChat}><Icon name="plus"/><span>{t("Новый")}</span></Action>
-     <Action disabled={busy||disconnect} onClick={openFiles}><Icon name="folder"/><span>{t("Файлы")}</span></Action>
-     <Action disabled={busy} onClick={()=>{setMediaOpen(true);setQuickOpen(false);}}><Icon name="attachment"/><span>{t("Вложения")}</span></Action>
-     <Action onClick={()=>setQueueOpen(true)}><Icon name="queue"/><span>{t("Очередь")}{(data?.queueTotal||data?.outbox.length)?" · "+(data?.queueTotal??data?.outbox.length):""}</span></Action>
-     <Action disabled={busy} onClick={()=>void run(async()=>{accept(await refresh());setNotice(t("Обновлено"));})}><Icon name="refresh"/><span>{t("Обновить")}</span></Action>
+   </div></GameScroll>:moreOpen?<GameScroll key="more" className="dai-scroll dai-stack"><div className="dai-stack-content">
+    <Action primary onClick={()=>setMoreOpen(false)}>{t("← К сообщению")}</Action>
+    <Focusable className="dai-more-grid" flow-children="grid">
+     <Action disabled={busy||ro||data?.active} onClick={()=>{setMoreOpen(false);startChat();}}><Icon name="plus"/>{t("Новый чат")}</Action>
+     <Action disabled={busy} onClick={()=>{setMoreOpen(false);setMediaOpen(true);}}><Icon name="attachment"/>{t("Вложения")}</Action>
+     <Action disabled={recording||voiceProcessing} onClick={askScreen}>{t("Что на экране?")}</Action>
+     <Action disabled={busy||disconnect} onClick={()=>{setMoreOpen(false);openFiles();}}><Icon name="folder"/>{t("Файлы")}</Action>
+     <Action onClick={()=>{setMoreOpen(false);setQueueOpen(true);}}><Icon name="queue"/>{t("Очередь")}{queued?" · "+queued:""}</Action>
+     <Action disabled={busy} onClick={reconnect}><Icon name="refresh"/>{t("Обновить")}</Action>
+     <Action disabled={voiceStarting||(!draft.trim()&&!recording&&!voiceProcessing)} onClick={()=>{clearDraft();setMoreOpen(false);}}>{t("Очистить")}</Action>
+     <Action disabled={!draft.trim()} onClick={()=>{setMoreOpen(false);saveFavourite();}}>{t("☆ В избранное")}</Action>
     </Focusable>
+    {data?.threadId&&draftOwner(data)!==data.threadId&&!draft&&!!drafts.read(data.threadId)&&
+     <Action disabled={busy||recording||voiceProcessing} onClick={()=>{editDraft(drafts.read(data.threadId));setMoreOpen(false);}}>{t("Восстановить старый черновик")}</Action>}
+    <Action onClick={()=>openTools("menu")}>{t("Инструменты")}</Action>
+    <h3>{t("Быстрые фразы")}</h3><Focusable className="dai-quick" flow-children="horizontal">{quickActions.map(([label,text])=><Action key={label} disabled={busy||disconnect||ro} onClick={()=>{setMoreOpen(false);quick(quickSource===null?t(text):text);}}>{quickSource===null?t(label):label}</Action>)}</Focusable>
+    <h3>{t("Сценарии")}</h3>{scenarioButtons()}
+    <h3>{t("Без подтверждений")}</h3><AutoApprove state={data||{}} disabled={!data||busy||ro} onToggle={toggleAutoApprove} apply={applyAuto}/>
+   </div></GameScroll>:<>
     <GameScroll className="dai-messages" ref={chatRef} onScroll={()=>{const el=chatRef.current;if(el){followTail.current=el.scrollHeight-el.scrollTop-el.clientHeight<60;setShowLatest(!followTail.current);}}}>
-     <div className="dai-message-list">{!data?.messages.length&&<div className="dai-empty"><Handheld/><h3>{t("Помощь прямо в игре")}</h3><p>{t("Задайте вопрос текстом или голосом.")}<br/>{t("Можно добавить скриншот.")}</p>{disconnect&&<Action onClick={()=>void run(async()=>accept(await refresh()))} disabled={busy}>{busy?t("Подключение…"):t("Подключиться")}</Action>}</div>}
+     <div className="dai-message-list">{!data?.messages.length&&<div className="dai-empty"><Handheld/><p>{t("Задайте вопрос текстом или голосом.")}</p></div>}
      {data?.hasOlderMessages&&<Action disabled={busy} onClick={()=>void run(async()=>{followTail.current=false;accept(await olderMessages());requestAnimationFrame(()=>{if(chatRef.current)chatRef.current.scrollTop=0;});})}>{t("Показать предыдущие сообщения")}</Action>}
-     {data?.messages.map((message,i)=>message.role==="tool"?<Focusable key={message.id||i} className="dai-message tool" focusClassName="dai-focused" onActivate={()=>setOpenTool(openTool===(message.id||String(i))?"":(message.id||String(i)))}><pre>{(()=>{const text=uiLanguage==="en"?(message.textEn??message.text):message.text;return openTool===(message.id||String(i))?text:text.split("\n").slice(0,3).join("\n")+(text.split("\n").length>3?"\n…":"");})()}</pre></Focusable>:<Focusable key={message.id||i} className={"dai-message "+message.role} focusClassName="dai-focused"><small>{message.role==="user"?t("Вы"):names[data.provider]?.split(" · ")[0]||"AI"}</small><div>{message.text}</div>{!!message.attachments?.length&&<MessageAttachments items={message.attachments}/>}<div className="dai-message-tools"><Action onClick={()=>copyMessage(message.text)}><Icon name="copy"/>{t("Копировать")}</Action>{message.role==="assistant"&&!!(window as unknown as {speechSynthesis?:unknown}).speechSynthesis&&<Action onClick={()=>speak(message.id||String(i),message.text)}>{speaking===(message.id||String(i))?t("■ Стоп"):t("🔊 Озвучить")}</Action>}</div></Focusable>)}
+     {data?.messages.map((message,i)=>message.role==="tool"?<Focusable key={message.id||i} className="dai-message tool" focusClassName="dai-focused" onActivate={()=>setOpenTool(openTool===(message.id||String(i))?"":(message.id||String(i)))}><pre>{(()=>{const text=uiLanguage!=="ru"?(message.textEn??message.text):message.text;return openTool===(message.id||String(i))?text:text.split("\n").slice(0,3).join("\n")+(text.split("\n").length>3?"\n…":"");})()}</pre></Focusable>:<Focusable key={message.id||i} className={"dai-message "+message.role} focusClassName="dai-focused"><small>{message.role==="user"?t("Вы"):names[data.provider]?.split(" · ")[0]||"AI"}</small>{message.role==="assistant"?<AnswerBody id={data.threadId+":"+(message.id||i)} text={message.text} onRun={agent?runCommand:undefined} runDisabled={busy||disconnect||ro}/>:<div>{message.text}</div>}{!!message.attachments?.length&&<MessageAttachments items={message.attachments}/>}<div className="dai-message-tools"><Action onClick={()=>copyMessage(message.text)}><Icon name="copy"/>{copied===message.text?t("Скопировано"):t("Копировать")}</Action>{message.role==="assistant"&&<Action onClick={()=>speak(message.id||String(i),message.text)}>{speaking===(message.id||String(i))?t("■ Стоп"):t("🔊 Озвучить")}</Action>}</div></Focusable>)}
      {(data?chatFailures(data.outbox,data.threadId,data.remoteHost||""):[]).map(x=><div className="dai-failed" key={x.id}><p>{systemText(x.error||t("Не удалось отправить"))}</p><Action disabled={busy} onClick={()=>void run(async()=>{await retry(x.id);accept(await snapshot());})}>{t("Повторить отправку")}</Action></div>)}
     </div></GameScroll>
     {showLatest&&<div className="dai-latest"><Action onClick={jumpToLatest}>{t("↓ К последнему сообщению")}</Action></div>}
-    {ro&&<div className="dai-notice" role="status">{t("Режим только чтения: отправка, подтверждения и правки отключены.")}</div>}
     {!!data?.approvals?.length&&<GameScroll className="dai-approvals" role="alert">{data.approvals.map(item=><div className="dai-approval" key={item.key}><strong>{t("Нужно подтверждение · ")}{item.title}</strong><span className="dai-muted">{systemText(item.summary)}</span><Focusable className="dai-compose-actions" flow-children="horizontal"><Action primary disabled={busy||ro} onClick={()=>decide(item,"accept")}>{confirmApproval===item.key?t("Нажмите ещё раз"):t("Разрешить")}</Action><Action disabled={busy||ro} onClick={()=>decide(item,"decline")}>{t("Отклонить")}</Action></Focusable></div>)}</GameScroll>}
     <div className="dai-composer">
-     {countdown!==null&&<div className="dai-notice" role="status">{t("Отправка через ")}{countdown}{t(" с")}<Action onClick={()=>setCountdown(null)}>{t("Отменить отправку")}</Action></div>}
-     {quickOpen&&data?.threadId&&<Focusable className="dai-quick" flow-children="horizontal">{quickActions.map(([label,text])=><Action key={label} disabled={busy||disconnect||ro} onClick={()=>quick(quickSource===null?t(text):text)}>{quickSource===null?t(label):label}</Action>)}</Focusable>}
-     {data?.outbox.some(job=>job.status==="recovering")&&<p className="dai-muted dai-queue-state" role="status">{t("Проверяю состояние отправленного запроса…")}</p>}
-     {!!data?.outbox.length&&<div className="dai-queue-summary"><Action onClick={()=>setQueueOpen(true)}>{t("Очередь · ")}{data.queueTotal??data.outbox.length}{t(" · посмотреть")}</Action></div>}
      {images.length>0&&<div className="dai-attachments">{images.map((image,i)=><Action key={image.path+":"+i} onClick={()=>setImages(old=>old.filter((_,n)=>n!==i))}>× {image.name}</Action>)}</div>}
      {(recording||voiceProcessing)&&<div className="dai-voice-preview" role="status" aria-live="polite"><span className="dai-record-dot" aria-hidden="true"/><div><strong>{recording?t("● Запись · распознанный текст"):t("Завершаю распознавание…")}</strong><span role="textbox" aria-label={t("Распознанная речь")} aria-readonly="true">{(data?.voiceId!==session.discardedVoice?data?.voiceText:"")||(["ru","en","ru-fast","en-fast"].includes(lang)?t("Здесь появится распознанная речь"):t("Записываю. Текст появится после «Стоп»."))}</span></div></div>}
-     {data?.threadId&&draftOwner(data)!==data.threadId&&!draft&&!!drafts.read(data.threadId)&&
-      <Action disabled={busy||recording||voiceProcessing} onClick={()=>editDraft(drafts.read(data.threadId))}>{t("Восстановить старый черновик")}</Action>}
+     {!recording&&!voiceProcessing&&draft.trim().length>30&&<GameScroll className="dai-draft-preview">{draft}</GameScroll>}
      <form style={{display:"contents"}} onSubmit={e=>{e.preventDefault();submit();}}><div className="dai-draft-field" key={draftOwner(data)||"new"} data-draft-owner={draftOwner(data)} onInputCapture={e=>{const target=e.target as HTMLInputElement;if(target.tagName==="INPUT")editDraft(target.value,e.currentTarget.dataset.draftOwner||"");}}><TextField disabled={recording||voiceProcessing} value={draft} placeholder={t("Спросить об игре…")} onChange={e=>editDraft(e.target.value,e.target.closest<HTMLElement>(".dai-draft-field")?.dataset.draftOwner??draftId.current)} onKeyDown={e=>{if((e.key==="Enter"||e.keyCode===13)&&!e.shiftKey&&!(e.nativeEvent as KeyboardEvent).isComposing){e.preventDefault();submit();}}}/></div></form>
-     <Focusable className="dai-compose-actions" flow-children="horizontal">
-      <Action recording={recording||voiceProcessing} disabled={!data||voiceProcessing||busy} onClick={()=>void toggleVoice()}><Icon name="microphone"/>{recording?t("Стоп"):t("Голос")}</Action>
-      {!!data?.threadId&&<Action disabled={recording||voiceProcessing} onClick={()=>setQuickOpen(!quickOpen)}>⚡</Action>}
-      <Action disabled={voiceStarting||(!draft.trim()&&!recording&&!voiceProcessing)} onClick={clearDraft}>{t("Очистить")}</Action>
-      {fullscreen&&data?.active&&data.provider==="codex"&&<Action disabled={busy} onClick={()=>void run(async()=>{await stop();accept(await snapshot());})}>{t("Стоп")}</Action>}
-      <Action primary disabled={busy||disconnect||ro||recording||voiceProcessing||!draft.trim()} onClick={submit}>{busy?"…":t("Отправить")}</Action>
+     <Focusable className={"dai-compose-actions dai-compact-actions"+(recording?" recording":"")} flow-children="horizontal">
+      {recording?<Action onClick={cancelVoice}>{t("Отменить")}</Action>:<Action label={t("Ещё")} onClick={()=>{setMoreOpen(true);setMediaOpen(false);}}><Icon name="plus"/></Action>}
+      <Action recording={recording||voiceProcessing} disabled={!data||voiceProcessing||busy} onClick={()=>void toggleVoice()}><Icon name="microphone"/>{recording?t("Готово"):t("Голос")}</Action>
+      {data?.active&&data.provider==="codex"&&<Action disabled={busy} label={t("Остановить ответ")} onClick={()=>void run(async()=>{await stop();accept(await snapshot());})}><Icon name="stop"/></Action>}
+      {!recording&&<Action primary disabled={busy||disconnect||ro||voiceProcessing||!draft.trim()} onClick={submit}>{busy?"…":t("Отправить")}</Action>}
      </Focusable>
-     {!fullscreen&&data?.active&&data.provider==="codex"&&<Action disabled={busy} onClick={()=>void run(async()=>{await stop();accept(await snapshot());})}>{t("Остановить ответ")}</Action>}
     </div>
    </>}
   </div></div>}
@@ -534,22 +706,30 @@ function Panel({fullscreen=false,initialTab="chat"}:{fullscreen?:boolean;initial
   {tab==="history"&&!filesOpen&&<GameScroll className="dai-scroll dai-stack"><div className="dai-stack-content">
    <Action primary disabled={busy||ro||data?.active} onClick={()=>void run(async()=>{accept(await newThread());setTab("chat");})}>{t("＋ Новый чат")}</Action>
    <Action disabled={busy||disconnect} onClick={()=>{setFilesOpen(true);openFolder("~");}}>{t("📁 Файлы на устройстве")}{data?.remoteHost?" · "+data.remoteHost:""}</Action>
-   {!!data?.recentEvents?.length&&<section className="dai-section dai-events"><h3>{t("Что произошло")}</h3>{data.recentEvents.slice(0,8).map(item=><p className="dai-muted" key={item.id}>{item.kind==="approval"?"⏸":item.kind==="failed"?"✗":"✓"} {new Date(item.at*1000).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"})} · {(item.host||"Steam Deck")+" · "+item.title}</p>)}</section>}
+   {!!data?.recentEvents?.length&&<section className="dai-section dai-events"><h3>{t("Что произошло")}</h3>{data.recentEvents.slice(0,8).map(item=><p className="dai-muted" key={item.id}>{item.kind==="approval"?"⏸":item.kind==="auto"?"⚡":item.kind==="failed"?"✗":"✓"} {new Date(item.at*1000).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"})} · {(item.host||"Steam Deck")+" · "+item.title+(item.kind==="auto"&&item.summary?" · "+item.summary:"")}</p>)}</section>}
    {(data?.provider==="codex"||!data)&&<Choice label={t("Устройство")} value={data?.remoteHost||""} options={[{data:"",label:t("Этот Steam Deck")},...(data?.sshHosts||[]).map(x=>({data:x,label:x}))]} disabled={busy||data?.active} onChange={value=>void run(async()=>accept(await remoteHost(value)))}/>}
-   {data?.remoteHost&&<Action disabled={busy} onClick={()=>void run(async()=>{accept(await refresh());setNotice(t("Список задач обновлён"));})}>{t("↻ Обновить задачи на ")}{data.remoteHost}</Action>}
+   {data?.remoteHost&&<Action disabled={busy} onClick={()=>void run(async()=>{accept(await refresh());})}>{t("↻ Обновить задачи на ")}{data.remoteHost}</Action>}
    <TextField value={historyQuery} placeholder={t("Найти разговор…")} onChange={e=>setHistoryQuery(e.target.value)}/>
    {(data?.allTasks||[]).some(task=>task.host!==(data?.remoteHost||"")||task.running)&&<section className="dai-section dai-all-tasks"><h3>{t("Задачи на всех устройствах")}</h3>{(data?.allTasks||[]).filter(task=>task.host!==(data?.remoteHost||"")||task.running).slice(0,12).map(task=><Action key={task.host+":"+task.id} disabled={busy||(data?.active&&!data.remoteHost&&task.host==="")} onClick={()=>void run(async()=>{if(task.host!==(data?.remoteHost||""))accept(await remoteHost(task.host));accept(await selectThread(task.id));setTab("chat");})}><span>{task.running&&<span className="dai-dot working" aria-label={t("Выполняется")}/>}{(task.host||"Steam Deck")+" · "+task.name}</span></Action>)}</section>}
    {!data?.threads.length&&<p className="dai-muted">{t("Ваши разговоры появятся здесь.")}</p>}
    {data?.threads.filter(x=>x.name.toLocaleLowerCase().includes(historyQuery.toLocaleLowerCase())).sort((a,b)=>Number(!!b.running)-Number(!!a.running)).map(thread=><div className={"dai-history-item "+(thread.id===data.threadId?"selected":"")+(thread.running?" running":"")} key={thread.id}><Action disabled={busy||(data.active&&thread.id!==data.threadId&&!data.remoteHost)} onClick={()=>chooseThread(thread.id)}><span>{thread.running&&<span className="dai-dot working" aria-label={t("Выполняется")}/>}{thread.name||t("Новый чат")}</span>{thread.id===data.threadId&&<small>{t("Текущий")}</small>}</Action></div>)}
   </div></GameScroll>}
-  {tab==="settings"&&<GameScroll className="dai-scroll dai-stack dai-settings"><div className="dai-settings-grid"><div className="dai-settings-column"><UpdatesPanel client={updateClient} busy={busy}/><LibraryPanel disabled={busy||!!data?.readOnly}/>
+  {tab==="settings"&&<GameScroll className="dai-scroll dai-stack dai-settings"><div className="dai-settings-grid"><div className="dai-settings-column">
+   <section className="dai-section dai-signin"><h3>{t("Вход в сервисы ИИ")}</h3><Action primary onClick={()=>openSetup()}>{t("Выбрать сервис и войти")}</Action></section>
+   <section className="dai-section dai-auto-section"><h3>{t("Без подтверждений")}</h3><AutoApprove state={data||{}} disabled={!data||busy||ro} onToggle={toggleAutoApprove} apply={applyAuto}/></section>
+   <section className="dai-section dai-controls"><h3>{t("Управление")}</h3>
+    <Segmented label={t("Одной рукой")} value={hand} options={handModes} onChange={setHand}/>
+    <div className="dai-check-row"><GameCheckbox label={t("L1/R1 переключают чат и историю в панели")} checked={panelBumpers==="on"} onChange={()=>setPanelBumpers(panelBumpers==="on"?"off":"on")}/></div>
+    <Hint text={t("X: держите и говорите, отпустите — запись закончится. Короткое нажатие — начать, ещё одно — остановить. Y — отправить. Одной рукой: задние кнопки с этой стороны: верхняя — голос, нижняя — отправить; кнопки на экране и вкладки смещаются к большому пальцу.")}/>
+   </section>
+   <UpdatesPanel client={updateClient} busy={busy}/><LibraryPanel disabled={busy||!!data?.readOnly}/>
    <section className="dai-section dai-model-settings"><h3>{t("Модель и ответ")}</h3><div className="dai-model-fields">
     <Choice label={t("Сервис")} value={data?.provider||"codex"} options={Object.entries(names).map(([data,label])=>({data,label:data.startsWith("custom:")?label:t(label)}))} disabled={busy||data?.active} onChange={value=>void run(async()=>{accept(await setProvider(value));setKey("");})}/>
     <Choice label={t("Модель")} value={model?.id||""} options={(data?.models||[]).map(x=>({data:x.id,label:x.name}))} disabled={busy} onChange={id=>{const next=data?.models.find(x=>x.id===id);settings(id,next?.defaultEffort||next?.efforts[0]?.id||"","default");}}/>
     {data?.provider==="codex"&&<><Choice label={t("Глубина обработки")} value={effort} options={(model?.efforts||[]).map(x=>({data:x.id,label:t(x.name)}))} disabled={busy} onChange={value=>settings(model?.id||"",value,tier)}/><Choice label={t("Скорость")} value={tier} options={[{data:"default",label:t("Обычная")},...(model?.tiers.includes("priority")?[{data:"priority",label:t("Приоритетная")}]:[])]} disabled={busy} onChange={value=>settings(model?.id||"",effort,value)}/></>}
-    </div>{(data?.provider==="deepseek"||data?.provider==="tokenharbor"||isCustom)&&<><TextField bIsPassword value={key} placeholder={t("Ключ API")} onChange={e=>setKey(e.target.value)}/><Action disabled={busy||!key.trim()} onClick={()=>void run(async()=>{await setProviderKey(key.trim());setKey("");accept(await refresh());setNotice(t("Ключ сохранён"));})}>{t("Сохранить ключ")}</Action><p className="dai-muted">{t("Ключ хранится в системном хранилище SteamOS.")}</p></>}
-    {data?.provider==="claude"&&<p className="dai-muted">{t("Desktop Mode → Deck AI → + → Подключить Claude Code или Anthropic Console (API). Вход выполняется в официальном CLI: свой аккаунт, API-ключ или облачный доступ. Расходы зависят от способа доступа.")}</p>}
-    {isCustom&&<><p className="dai-muted">{t("Для этого облачного сервиса нужен API-ключ. Он хранится в системном хранилище SteamOS.")}</p><Action disabled={busy||ro} onClick={()=>showModal(<ConfirmModal strTitle={t("Удалить «")+(names[data!.provider]||"")+"»?"} strOKButtonText={t("Удалить")} strCancelButtonText={t("Отмена")} onOK={()=>void run(async()=>{await customRemove(data!.provider);accept(await refresh());})}/>)}>{t("Удалить это подключение")}</Action></>}
+    </div>{data?.provider==="codex"&&<Hint text={t("Глубина — сколько модель думает перед ответом: больше точности, но дольше. Приоритетная скорость отвечает быстрее и быстрее расходует лимит.")}/>}{(data?.provider==="deepseek"||data?.provider==="tokenharbor"||isCustom)&&<><TextField bIsPassword value={key} placeholder={t("Ключ API")} onChange={e=>setKey(e.target.value)}/><Action disabled={busy||!key.trim()} onClick={()=>void run(async()=>{await setProviderKey(key.trim());setKey("");accept(await refresh());})}>{t("Сохранить ключ")}</Action><Hint text={t("Ключ хранится в системном хранилище SteamOS.")}/></>}
+    {data?.provider==="claude"&&<Action onClick={()=>openSetup("claude")}>{t("Войти в Claude")}</Action>}
+    {isCustom&&<><Hint text={t("Для этого облачного сервиса нужен API-ключ. Он хранится в системном хранилище SteamOS.")}/><Action disabled={busy||ro} onClick={()=>showModal(<ConfirmModal strTitle={t("Удалить «")+(names[data!.provider]||"")+"»?"} strOKButtonText={t("Удалить")} strCancelButtonText={t("Отмена")} onOK={()=>void run(async()=>{await customRemove(data!.provider);accept(await refresh());})}/>)}>{t("Удалить это подключение")}</Action></>}
    </section>
    <section className="dai-section dai-appearance"><h3>{t("Оформление")}</h3>
     <div className="dai-field"><span className="dai-label">{t("Цветовая тема")}</span>
@@ -558,17 +738,22 @@ function Panel({fullscreen=false,initialTab="chat"}:{fullscreen?:boolean;initial
     <Segmented label={t("Плотность")} value={appearance.density} options={densities} onChange={id=>setAppearanceChoice("density",id)}/>
     <Segmented label={t("Компоновка")} value={appearance.layout} options={layouts} onChange={id=>setAppearanceChoice("layout",id)}/>
     {appearance.layout==="split"&&!fullscreen&&<p className="dai-muted">{t("Две колонки включатся в режиме «На весь экран».")}</p>}
+    <Segmented label={t("Режим экрана")} value={appearance.tv} options={tvModes} onChange={id=>setAppearanceChoice("tv",id)}/>
+    <Hint text={t("Телевизор: крупный текст и кнопки, чтобы читать с дивана. Размер можно уточнить масштабом в разделе «Интерфейс и голос».")}/>
+    <Segmented label={t("Контрастность")} value={appearance.contrast} options={contrasts} onChange={id=>setAppearanceChoice("contrast",id)}/>
+    <Hint text={t("Высокая: чёрный фон, белый текст и жёлтый фокус вместо цветовой темы.")}/>
+    <Hint text={t("Кнопки в чате: X — голос, Y — отправить. На весь экран: L1 и R1 — вкладки.")}/>
    </section>
    <section className="dai-section dai-custom-ai"><h3>{t("Свой облачный ИИ")}</h3>
-    <p className="dai-muted">{t("Подойдёт любой облачный сервис с OpenAI-совместимым API: OpenAI, Gemini, Groq, Mistral, DeepSeek, xAI, OpenRouter и другие. Выберите готовый адрес или укажите свой (только https). Локальные серверы не поддерживаются.")}</p>
+    <Hint text={t("Подойдёт любой облачный сервис с OpenAI-совместимым API: OpenAI, Gemini, Groq, Mistral, DeepSeek, xAI, OpenRouter и другие. Выберите готовый адрес или укажите свой (только https). Локальные серверы не поддерживаются.")}/>
     <Focusable className="dai-quick" flow-children="horizontal">{(data?.presets||[]).map(p=><Action key={p.url} onClick={()=>setCustom(old=>({...old,name:old.name||p.name.split(" · ")[0],url:p.url}))}>{p.name}</Action>)}</Focusable>
     <TextField value={custom.name} placeholder={t("Название (например, Groq)")} onChange={e=>setCustom({...custom,name:e.target.value})}/>
     <TextField value={custom.url} placeholder={t("Адрес API, например https://api.groq.com/openai/v1")} onChange={e=>setCustom({...custom,url:e.target.value})}/>
     <TextField value={custom.models} placeholder={t("Модели через запятую (необязательно)")} onChange={e=>setCustom({...custom,models:e.target.value})}/>
     <TextField bIsPassword value={custom.key} placeholder={t("Ключ API")} onChange={e=>setCustom({...custom,key:e.target.value})}/>
-    <Action primary disabled={busy||ro||!custom.name.trim()||!custom.url.trim()||!custom.key.trim()} onClick={()=>void run(async()=>{const result=await customSave(custom.name.trim(),custom.url.trim(),custom.models,custom.key.trim());setCustom({name:"",url:"",models:"",key:""});accept(await setProvider(result.id));setNotice(t("Подключение добавлено"));})}>{t("Добавить и выбрать")}</Action></section>
+    <Action primary disabled={busy||ro||!custom.name.trim()||!custom.url.trim()||!custom.key.trim()} onClick={()=>void run(async()=>{const result=await customSave(custom.name.trim(),custom.url.trim(),custom.models,custom.key.trim());setCustom({name:"",url:"",models:"",key:""});accept(await setProvider(result.id));})}>{t("Добавить и выбрать")}</Action></section>
    <section className="dai-section dai-physical-keyboard"><h3>{t("Физическая клавиатура")}</h3>
-    <p className="dai-muted">{t("Для USB- и Bluetooth-клавиатуры в Gaming Mode. Язык меню и диктовки на раскладку не влияет.")}</p>
+    <Hint text={t("Для USB- и Bluetooth-клавиатуры в Gaming Mode. Язык меню и диктовки на раскладку не влияет.")}/>
     {physicalKeyboard?.supported?<>
      <p role="status">{physicalKeyboard.enabled?t("English / Русский · Alt+Shift"):t("Раскладка SteamOS")}</p>
      {physicalKeyboard.restartRequired&&<p className="dai-notice" role="status">{t("Сохранено. Для применения выйдите в Desktop Mode и вернитесь в Gaming Mode. Сначала сохраните игру.")}</p>}
@@ -579,8 +764,8 @@ function Panel({fullscreen=false,initialTab="chat"}:{fullscreen?:boolean;initial
     </>:<p className="dai-muted">{t("Системная настройка доступна на SteamOS с Gaming Mode.")}</p>}
    </section>
    <section className="dai-section dai-text-settings"><h3>{t("Интерфейс и голос")}</h3>
-   <Choice label={t("Язык интерфейса")} value={uiLanguage} options={[{data:"en",label:"English"},{data:"ru",label:t("Русский")}]} onChange={value=>void run(async()=>{const result=await saveInterfaceLanguage(value as UILanguage);setUILanguage(result.uiLanguage);accept(await snapshot());})}/>
-   <p className="dai-muted">{t("Язык меню не меняет текст ваших разговоров и язык диктовки.")}</p><div className="dai-personal-fields"><div className="dai-field"><span className="dai-label">{t("Масштаб чата и кнопок")}</span>
+   <Choice label={t("Язык интерфейса")} value={uiLanguage} options={uiLanguages.map(([data,label])=>({data,label}))} onChange={value=>void run(()=>changeLanguage(value as UILanguage))}/>
+   <Hint text={t("Язык меню не меняет текст ваших разговоров и язык диктовки.")}/><div className="dai-personal-fields"><div className="dai-field"><span className="dai-label">{t("Масштаб чата и кнопок")}</span>
     <Focusable className="dai-scale-controls" flow-children="horizontal">
      <Action disabled={textScale<=.7} onClick={()=>setTextScale(textScale-.1)}>{t("А−")}</Action>
      <span className="dai-scale-value" aria-live="polite">{Math.round(textScale*100)}%</span>
@@ -588,23 +773,31 @@ function Panel({fullscreen=false,initialTab="chat"}:{fullscreen?:boolean;initial
      <Action disabled={textScale===1} onClick={()=>setTextScale(1)}>{t("Сброс")}</Action>
     </Focusable></div>
    <Choice label={t("Язык распознавания")} value={lang} options={!data?.speechReady?[{data:"ru",label:t("Русский")},{data:"en",label:"English"}]:[{data:"auto",label:t("Определять автоматически")},...Object.entries(speechLanguages).sort(([a],[b])=>a==="ru"?-1:b==="ru"?1:a==="en"?-1:b==="en"?1:0).map(([data,label])=>({data,label:speechLanguageName(data,label)})),{data:"ru-fast",label:t("Русский · экономный")},{data:"en-fast",label:t("English · экономный")}]} onChange={value=>{setLang(value);localStorage.setItem("codex-game-voice",value);}}/></div>
-    {data?.speechVersion===2&&!data.speechReady&&<p className="dai-muted">{t("Для других языков установите многоязычную модель: scripts/download-models.sh --accurate-ru")}</p>}
+    <Hint text={t("Язык распознавания — на каком языке вы говорите. Экономный вариант быстрее и легче, но чаще ошибается.")}/>
+    <div className="dai-game-setting"><span className="dai-muted">{t("Точное распознавание речи (медленнее)")}</span><GameCheckbox label={t("Вкл.")} checked={accurate} onChange={()=>{setAccurate(!accurate);localStorage.setItem("deck-ai-voice-accurate",accurate?"off":"on");}}/></div>
+    <Hint text={t("Точный режим распознаёт речь внимательнее, но ответ после «Стоп» появляется позже. Без него текст готов быстрее.")}/>
+    <div className="dai-game-setting"><span className="dai-muted">{t("Подавление шума микрофона")}</span><GameCheckbox label={t("Вкл.")} checked={!!data?.noiseFilter} disabled={!data||ro} onChange={toggleNoise}/></div>
+    <Hint text={t("Голосом можно сказать «отправь», «сотри» или «повтори».")}/>
+    {data?.speechVersion===2&&!data.speechReady&&<p className="dai-muted">{t("Другие языки загружаются в настольном Deck AI → Настройки → Языки.")}</p>}
     <div className="dai-game-setting"><span className="dai-muted">{t("Добавлять только название игры")}</span><GameCheckbox checked={gameContextEnabled} onChange={toggleGameContext}/></div>
     <div className="dai-game-setting"><span className="dai-muted">{t("Сообщать о готовности задач (уведомления Steam)")}</span><GameCheckbox checked={notify} onChange={()=>{const next=!notify;localStorage.setItem("deck-ai-notify",next?"on":"off");setNotify(next);}}/></div>
     <div className="dai-game-setting"><span className="dai-muted">{t("Отправлять голосовое сообщение через 3 с после «Стоп»")}</span><GameCheckbox checked={autoSend} onChange={()=>{const next=!autoSend;localStorage.setItem("deck-ai-auto-send",next?"on":"off");setAutoSend(next);}}/></div>
+    <Hint text={t("Название игры помогает ИИ понять, о чём речь. Отправка после «Стоп» даёт 3 секунды, чтобы отменить.")}/>
     <div className="dai-game-setting"><span className="dai-muted">{t("Только чтение (без отправки, подтверждений и правок)")}</span><GameCheckbox checked={ro} onChange={()=>void run(async()=>{await setReadOnly(!ro);accept(await snapshot());})}/></div>
     <div className="dai-field"><span className="dai-label">{t("Быстрые фразы ⚡ (строка: название | текст)")}</span><textarea className="dai-textarea dai-textarea-small" value={quickSource??parseQuickActions(null).map(([a,b])=>a===b?t(a):t(a)+" | "+t(b)).join("\n")} onChange={e=>{setQuickSource(e.target.value);localStorage.setItem("deck-ai-quick",e.target.value);}}/></div>
-    <Action disabled={busy||!data?.loadedModels} onClick={()=>void run(async()=>{await unloadModels();accept(await snapshot());setNotice(t("Модели распознавания выгружены из памяти"));})}>{t("Освободить память")}{data?.loadedModels?t(" · загружено моделей: {0}",data.loadedModels):""}</Action></section>
+    <Hint text={t("Кнопки, которые сразу отправляют готовую фразу. Кнопка ☆ в чате добавляет сюда текст из поля сообщения.")}/>
+    <Action disabled={busy||!data?.loadedModels} onClick={()=>void run(async()=>{await unloadModels();accept(await snapshot());})}>{t("Освободить память")}{data?.loadedModels?t(" · загружено моделей: {0}",data.loadedModels):""}</Action>
+    <Hint text={t("Выгружает модели распознавания речи, чтобы освободить память для игры. При следующей диктовке они загрузятся снова.")}/></section>
    </div><div className="dai-settings-column">
    <section className="dai-section dai-connection-settings"><h3>{t("Подключение Codex")}</h3><div className="dai-connection-bar">
     <p className="dai-muted">{(data?.active?t("Deck AI работает…"):systemText(data?.status||""))||t("Сервер пока недоступен. Можно повторить подключение.")}</p>
-    <Action disabled={busy} onClick={()=>void run(async()=>{accept(await refresh());setNotice(t("Соединение обновлено"));})}>{busy?t("Подключение…"):t("Переподключиться")}</Action></div>
+    <Action disabled={busy} onClick={()=>void run(async()=>{accept(await refresh());})}>{busy?t("Подключение…"):t("Переподключиться")}</Action></div>
     {(!data||data.provider==="codex")&&<><Choice label={t("Устройство")} value={data?.remoteHost||""} options={[{data:"",label:t("Этот Steam Deck")},...(data?.sshHosts||[]).map(x=>({data:x,label:x}))]} disabled={busy||data?.active} onChange={value=>void run(async()=>accept(await remoteHost(value)))}/><div className="dai-host-entry"><TextField value={host} placeholder={t("Другой SSH-алиас")} onChange={e=>setHost(e.target.value)}/><Action disabled={busy||!host.trim()||data?.active} onClick={()=>void run(async()=>{accept(await remoteHost(host.trim()));setHost("");})}>{t("Подключить")}</Action></div></>}
    </section>
-   {!!data?.sshHosts.length&&<section className="dai-section dai-watch"><h3>{t("Следить в фоне")}</h3><p className="dai-muted">{t("Уведомления и подтверждения с этих машин приходят, даже когда они не выбраны. До 5 машин.")}</p>
+   {!!data?.sshHosts.length&&<section className="dai-section dai-watch"><h3>{t("Следить в фоне")}</h3><Hint text={t("Уведомления и подтверждения с этих машин приходят, даже когда они не выбраны. До 5 машин.")}/>
     {data.sshHosts.map(name=>{const on=!!data.watchHosts?.includes(name);return <div className="dai-game-setting" key={name}><span className="dai-muted">{name}{on&&data.watchStatus?.[name]?" · "+({connected:t("на связи"),offline:t("нет связи"),connecting:t("подключаюсь"),active:t("выбрана")} as Record<string,string>)[data.watchStatus[name]]:""}</span><GameCheckbox checked={on} onChange={()=>void run(async()=>{const next=on?(data.watchHosts||[]).filter(x=>x!==name):[...(data.watchHosts||[]),name];await watchHosts(next);accept(await snapshot());})}/></div>;})}</section>}
    <section className="dai-section dai-share"><h3>{t("Доступ с другого компьютера")}</h3>
-    <p className="dai-muted">{t("Управляйте задачами этого Deck с Mac или ПК по SSH: команды из вашего Codex появятся здесь.")}</p>
+    <Hint text={t("Управляйте задачами этого Deck с Mac или ПК по SSH: команды из вашего Codex появятся здесь.")}/>
     <Action disabled={busy} onClick={()=>void run(async()=>setShare(await shareStatus()))}>{t("Показать данные подключения")}</Action>
     {share&&<><p className={"dai-muted dai-check "+(share.sshActive?"ok":"bad")}>{share.sshActive?t("✓ SSH-сервер работает"):t("✗ SSH-сервер выключен")}{t(" · ключей: ")}{share.keys}{share.codex?"":t(" · Codex не найден")}</p>
      {!share.sshActive&&<p className="dai-muted">{share.enableHint}</p>}
@@ -619,13 +812,12 @@ function Panel({fullscreen=false,initialTab="chat"}:{fullscreen?:boolean;initial
     {checks?.map(check=><p className={"dai-muted dai-check "+(check.ok?"ok":"bad")} key={check.name}>{check.ok?"✓":"✗"} {systemText(check.name)}{check.detail?" · "+systemText(check.detail):""}</p>)}</section>
    <section className="dai-section dai-account-settings"><h3>{t("Аккаунт ChatGPT")}</h3>
     <div className="dai-account-meta"><p className="dai-account">{data?.account?.email||t("Вход не выполнен")}</p>{data?.account?.planType&&<p className="dai-muted">{data.account.planType}</p>}</div><div className="dai-account-actions">
-    <Action disabled={busy} onClick={signIn}>{data?.account?t("Сменить аккаунт"):t("Войти в аккаунт")}</Action>
-    {data?.loginPending&&<Action disabled={busy} onClick={()=>void run(async()=>{await accountCancelLogin();setLoginUrl("");accept(await snapshot());})}>{t("Отменить вход")}</Action>}
-    {loginUrl&&<p className="dai-login-url">{loginUrl}</p>}
+    {!data?.account&&<Action disabled={busy} onClick={()=>openSetup("codex")}>{t("Войти в аккаунт")}</Action>}
     {data?.account&&<Action disabled={busy} onClick={()=>showModal(<ConfirmModal strTitle={t("Выйти из ChatGPT?")} strDescription={t("Для работы Codex потребуется снова войти.")} strOKButtonText={t("Выйти")} strCancelButtonText={t("Отмена")} onOK={()=>void run(async()=>{await accountLogout();accept(await refresh());})}/>)}>{t("Выйти из аккаунта")}</Action>}
+    <Action onClick={()=>openTools("licences")}>{t("Лицензии")}</Action>
    </div></section>
   </div></div></GameScroll>}
-  </div>
+  </div></>}
  </Focusable>;
 }
 let lastEvent:number|null=null;
@@ -636,11 +828,11 @@ async function showNotifications(){
   const first=lastEvent===null;lastEvent=result.latest;
   // The open panel already shows approvals and results; do not toast on top.
   if(first||panelMounted>0||!flag("deck-ai-notify",true))return;
-  for(const item of result.notifications.slice(-3)){
+  for(const item of result.notifications.filter(n=>n.kind!=="auto"&&n.kind!=="cancelled").slice(-3)){
    const where=item.host?" · "+item.host:"";
    toaster.toast({
-    logo:<BrandLogo size={32}/>,icon:<Icon name={item.kind==="failed"?"warning":item.kind==="approval"?"warning":item.kind==="cancelled"?"stop":"check"}/>,
-    title:item.kind==="approval"?t("Deck AI · нужно подтверждение"):item.kind==="failed"?t("Deck AI · ошибка"):item.kind==="cancelled"?t("Deck AI · задача остановлена"):t("Deck AI · задача готова"),
+    logo:<BrandLogo size={32}/>,icon:<Icon name={item.kind==="failed"||item.kind==="approval"?"warning":"check"}/>,
+    title:item.kind==="approval"?t("Deck AI · нужно подтверждение"):item.kind==="failed"?t("Deck AI · ошибка"):t("Deck AI · задача готова"),
     body:(item.kind==="approval"&&item.summary?systemText(item.summary):item.title)+where,
     critical:item.kind==="approval",duration:item.kind==="approval"?15000:6000,
     onClick:()=>{void(async()=>{
@@ -668,16 +860,19 @@ export default definePlugin(()=>{
    await updateClient.acknowledge(offer.version);
   }
   const job=state.job;
-  if(job&&['completed','failed'].includes(job.phase)&&localStorage.getItem('deck-ai-update-result')!==job.id){
-   toaster.toast({logo:<BrandLogo size={32}/>,icon:<Icon name={job.phase==='completed'?'check':'warning'}/>,title:job.phase==='completed'?t('Deck AI обновлён'):t('Обновление Deck AI не завершено'),body:job.phase==='completed'?job.version:t('Откройте настройки обновлений, чтобы посмотреть подробности.'),duration:10000,onClick:()=>openFullscreen('settings')});
+  if(job&&job.phase==='failed'&&localStorage.getItem('deck-ai-update-result')!==job.id){
+   toaster.toast({logo:<BrandLogo size={32}/>,icon:<Icon name='warning'/>,title:t('Обновление Deck AI не завершено'),body:t('Откройте настройки обновлений, чтобы посмотреть подробности.'),duration:10000,onClick:()=>openFullscreen('settings')});
    localStorage.setItem('deck-ai-update-result',job.id);
   }
  });
  const stopRepairPolling=startRepairPolling();
+ // The server may outlive a frontend reload.
+ void phoneCall("info").then(phoneStore.set).catch(()=>{});
  return {name:"Deck AI",titleView:<span style={{display:"inline-flex",alignItems:"center",gap:8}}><BrandLogo size={22}/>Deck AI</span>,content:<Panel/>,icon:<BrandLogo size={20}/>,onDismount(){
   if(returnToPanel)clearTimeout(returnToPanel);
   clearInterval(notifier);
   stopRepairPolling();
+  phoneStore.dispose();
   stopUpdates();
   routerHook.removeRoute(FULLSCREEN_PATH);
  }};
