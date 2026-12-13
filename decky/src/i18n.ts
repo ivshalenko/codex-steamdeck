@@ -897,6 +897,7 @@ export const english:Readonly<Record<string,string>> = {
  "Кнопки, которые сразу отправляют готовую фразу. Кнопка ☆ в чате добавляет сюда текст из поля сообщения.": "Buttons that send a ready phrase immediately. The ☆ button in chat adds the message field text here.",
  "Выгружает модели распознавания речи, чтобы освободить память для игры. При следующей диктовке они загрузятся снова.": "Unloads the speech models to free memory for your game. They load again the next time you dictate.",
  "Подтверждать всё?": "Approve everything?",
+ "✎ Изменить": "✎ Edit",
  "«Подтверждать всё» включено по умолчанию: агент без вопросов может удалять игры, файлы и сохранения и форматировать накопители. Вернуть удалённое нельзя.": "“Approve everything” is on by default: the agent can delete games, files and saves and format drives without asking. What is deleted cannot be recovered.",
  "Спрашивать перед удалением": "Ask before deleting",
  "Это касается и наблюдаемых компьютеров.": "This also applies to watched computers.",

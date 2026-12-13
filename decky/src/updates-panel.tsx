@@ -20,7 +20,7 @@ export function UpdatesPanel({client,busy=false}:{client:UpdateClient;busy?:bool
   </>}
   <div className="dai-toolbar">
    <DialogButton className="dai-button" disabled={busy||active||state.requesting||!candidate||!!blocked||!!data?.requiresInstaller} onClick={()=>candidate&&invoke(()=>client.begin(candidate.version,!updateStore.blocked()))}>{t('Обновить одной кнопкой')}</DialogButton>
-   <DialogButton className="dai-button" disabled={busy||active||state.requesting||data?.checking} onClick={()=>invoke(client.check)}>{data?.checking?t('Проверяю…'):t('Проверить сейчас')}</DialogButton>
+   <DialogButton className="dai-button" disabled={busy||active||state.requesting||data?.checking} onClick={()=>{invoke(client.check);for(const delay of [2000,5000,9000,15000])setTimeout(()=>{void client.status().then(state=>updateStore.set(state)).catch(()=>{});},delay);}}>{data?.checking?t('Проверяю…'):t('Проверить сейчас')}</DialogButton>
   </div>
   {data?.previous&&!active&&<DialogButton className="dai-button" disabled={busy||state.requesting||!!blocked} onClick={()=>{const version=data.previous!.version;showModal(<ConfirmModal strTitle={t('Вернуть версию {0}?',version)} strDescription={t('Текущая версия {0} будет заменена предыдущей. Чаты, настройки и модели сохраняются.',data.previous!.from)} strOKButtonText={t('Вернуть')} strCancelButtonText={t('Отмена')} onOK={()=>invoke(()=>client.rollback(version,!updateStore.blocked()))}/>);}}>{t('Вернуть версию {0}',data.previous.version)}</DialogButton>}
   {data&&<>

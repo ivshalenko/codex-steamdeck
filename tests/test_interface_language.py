@@ -37,8 +37,8 @@ class InterfaceLanguageTests(unittest.TestCase):
   self.assertEqual(bridge.tool_text(change,'en'),'Files changed: Мой файл\n+Привет')
   thread={'turns':[{'items':[command,{'type':'agentMessage','text':'Русский ответ'}]}]}
   rows=bridge.extract_messages(thread)
-  self.assertEqual(rows[0]['textEn'],bridge.tool_text(command,'en'))
-  self.assertEqual(rows[1]['text'],'Русский ответ');self.assertNotIn('textEn',rows[1])
+  self.assertEqual([r['role'] for r in rows],['assistant'])  # commands never reach the chat
+  self.assertEqual(rows[0]['text'],'Русский ответ')
 
  def test_generated_titles_follow_the_preference_but_existing_names_are_preserved(self):
   with tempfile.TemporaryDirectory() as folder,patch.object(bridge,'STATE',Path(folder)):

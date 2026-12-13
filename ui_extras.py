@@ -64,7 +64,7 @@ EN.update({
 'Codex на другом компьютере: вход выполняется для него.':'Codex on another computer: the sign-in applies to that computer.','Войти в аккаунт':'Sign in',
 'Войти в ИИ-сервис через браузер…':'Sign in to an AI service in the browser…','Обновить список устройств из SSH-конфигурации':'Refresh devices from SSH configuration','Обновить список моделей':'Refresh model list',
 'Claude Code не установлен. Нажмите «Настроить Claude Code».':'Claude Code is not installed. Press “Set up Claude Code”.',
-'Подтверждать всё, включая удаление и форматирование':'Approve everything, including deleting and formatting','Подтверждение всего включено':'Approve everything is on','«Подтверждать всё» включено по умолчанию: агент без вопросов может удалять игры, файлы и сохранения и форматировать накопители. Вернуть удалённое нельзя. Выключить можно в меню.':'“Approve everything” is on by default: the agent can delete games, files and saves and format drives without asking. What is deleted cannot be recovered. You can turn it off in the menu.','Подтверждать всё без вопросов?':'Approve everything without asking?',
+'Подтверждать всё, включая удаление и форматирование':'Approve everything, including deleting and formatting','Режим только чтения: отправка, подтверждения и правки отключены.':'Read-only mode: sending, approvals and edits are disabled.','Подтверждение всего включено':'Approve everything is on','«Подтверждать всё» включено по умолчанию: агент без вопросов может удалять игры, файлы и сохранения и форматировать накопители. Вернуть удалённое нельзя. Выключить можно в меню.':'“Approve everything” is on by default: the agent can delete games, files and saves and format drives without asking. What is deleted cannot be recovered. You can turn it off in the menu.','Подтверждать всё без вопросов?':'Approve everything without asking?',
 'Агент сможет удалять игры и файлы и форматировать накопители без вопросов. Сохранения можно потерять безвозвратно.':'The agent will be able to delete games and files and format drives without asking. Saves can be lost for good.',
 'Срок автоодобрения':'Auto-approve time limit','Без ограничения':'No limit','30 минут':'30 minutes','1 час':'1 hour','4 часа':'4 hours'})
 
@@ -240,6 +240,70 @@ class AppKeyboard(Gtk.Box):
         if self.get_visible():
             previous=self.get_no_show_all();self.set_no_show_all(False);self.show_all();self.set_no_show_all(previous)
 
+_finger_scrollers=weakref.WeakSet()
+
+def finger_scroll(scrolled,on_drag=None,threshold=12):
+    """Drag anywhere inside to scroll, by finger or pointer.
+
+    GTK only scrolls kinetically for real touch events, and selectable labels
+    keep those for text selection. Gaming Mode also delivers a finger as a
+    mouse. This gesture watches both, ahead of the children, and takes over
+    once the movement is clearly a vertical drag; a tap stays a click."""
+    scrolled.set_kinetic_scrolling(False)
+    scrolled.add_events(Gdk.EventMask.BUTTON_PRESS_MASK|Gdk.EventMask.BUTTON_RELEASE_MASK|
+                        Gdk.EventMask.BUTTON1_MOTION_MASK|Gdk.EventMask.TOUCH_MASK)
+    gesture=Gtk.GestureDrag.new(scrolled)
+    gesture.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
+    gesture.set_touch_only(False)
+    state={'start':0.0,'claimed':False,'samples':[],'fling':0}
+    def movable(widget):
+        adjustment=widget.get_vadjustment()
+        return adjustment.get_upper()-adjustment.get_page_size()>1
+    def stop_fling():
+        if state['fling']:GLib.source_remove(state['fling']);state['fling']=0
+    def move(value):
+        adjustment=scrolled.get_vadjustment()
+        limit=max(0,adjustment.get_upper()-adjustment.get_page_size())
+        adjustment.set_value(min(limit,max(0,value)))
+        return 0<value<limit
+    def begin(gesture,x,y):
+        stop_fling()
+        state.update(start=scrolled.get_vadjustment().get_value(),claimed=False,samples=[])
+        bar=scrolled.get_vscrollbar()
+        deny=not movable(scrolled) or (bar is not None and bar.get_visible() and x>=scrolled.get_allocated_width()-bar.get_allocated_width())
+        for inner in list(_finger_scrollers):  # a list inside a list scrolls itself
+            if deny or inner is scrolled or not inner.get_mapped() or not inner.is_ancestor(scrolled) or not movable(inner):continue
+            point=scrolled.translate_coordinates(inner,int(x),int(y))
+            if point and 0<=point[0]<inner.get_allocated_width() and 0<=point[1]<inner.get_allocated_height():deny=True
+        if deny:gesture.set_state(Gtk.EventSequenceState.DENIED)
+    def update(gesture,dx,dy):
+        if not state['claimed']:
+            if abs(dy)<threshold or abs(dy)<=abs(dx):return
+            state['claimed']=True
+            gesture.set_state(Gtk.EventSequenceState.CLAIMED)
+            if on_drag:on_drag()
+        move(state['start']-dy)
+        state['samples']=(state['samples']+[(GLib.get_monotonic_time(),dy)])[-4:]
+    def end(gesture,dx,dy):
+        samples=state['samples']
+        if not state['claimed'] or len(samples)<2 or GLib.get_monotonic_time()-samples[-1][0]>100_000:return
+        seconds=(samples[-1][0]-samples[0][0])/1_000_000
+        if seconds<=0:return
+        speed=[-(samples[-1][1]-samples[0][1])/seconds*0.016]  # pixels per frame
+        def glide():
+            speed[0]*=0.93
+            if abs(speed[0])<0.7 or not move(scrolled.get_vadjustment().get_value()+speed[0]):
+                state['fling']=0;return False
+            return True
+        state['fling']=GLib.timeout_add(16,glide)
+    gesture.connect('drag-begin',begin)
+    gesture.connect('drag-update',update)
+    gesture.connect('drag-end',end)
+    scrolled.connect('unmap',lambda *_:stop_fling())
+    scrolled._finger_gesture=gesture  # GTK 3 does not keep the gesture alive itself
+    _finger_scrollers.add(scrolled)
+    return scrolled
+
 class CompactPicker(Gtk.MenuButton):
     """Bounded selection popover, with the ComboBoxText interface used by Panel."""
     from gi.repository import GObject
@@ -268,6 +332,7 @@ class CompactPicker(Gtk.MenuButton):
         self.options=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=3,margin=6)
         self.scroller.add(self.options);self.popup.add(self.scroller)
         self.scroller.set_size_request(254,-1)
+        finger_scroll(self.scroller)
         self.scroller.show_all()
         self.set_popover(self.popup)
     def get_cells(self):return []
@@ -316,7 +381,6 @@ class ScrollablePicker(CompactPicker):
         self.search.connect('changed',lambda *_:self.filter_items())
         body.pack_start(self.search,False,False,0)
         self.scroller.set_policy(Gtk.PolicyType.NEVER,Gtk.PolicyType.ALWAYS)
-        self.scroller.set_kinetic_scrolling(True)
         self.scroller.set_min_content_height(110)
         self.scroller.set_max_content_height(220)
         body.pack_start(self.scroller,True,True,0)

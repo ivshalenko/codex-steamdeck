@@ -1,6 +1,7 @@
 """Native desktop update controls; the worker owns installation, not this window."""
 import gi
 gi.require_version('Gtk','3.0')
+from ui_extras import finger_scroll
 from gi.repository import Gtk,GLib
 import ui_extras
 
@@ -18,7 +19,7 @@ def show(parent,controller,begin,rollback=None):
  for key,en,ru in [('automatic','Automatic channel (match installed release)','Канал автоматически по установленной версии'),('stable','Stable (no alpha, beta or rc)','Стабильный (без alpha, beta и rc)'),('preview','Beta (includes alpha, beta and rc)','Бета (включая alpha, beta и rc)')]:channel.append(key,text(en,ru))
  box.pack_start(channel,False,False,0)
  progress=Gtk.ProgressBar();box.pack_start(progress,False,False,0)
- details=Gtk.Label(xalign=0);details.set_line_wrap(True);details.set_selectable(True);scroll=Gtk.ScrolledWindow();scroll.add(details);box.pack_start(scroll,True,True,0)
+ details=Gtk.Label(xalign=0);details.set_line_wrap(True);details.set_selectable(True);scroll=finger_scroll(Gtk.ScrolledWindow());scroll.add(details);box.pack_start(scroll,True,True,0)
  row=Gtk.Box(spacing=10);box.pack_start(row,False,False,0)
  check=Gtk.Button(label=text('Check now','Проверить сейчас'));row.pack_start(check,False,False,0)
  install=Gtk.Button(label=text('Update now','Обновить'));install.get_style_context().add_class('suggested-action');row.pack_start(install,True,True,0)

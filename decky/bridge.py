@@ -319,7 +319,7 @@ def event(message):
         if failed:failed['status']='error';failed['error']=error;atomic(STATE/'decky-outbox.json',outbox)
 
 def load_state():
-    global thread_id,preferences,selected_models,outbox,remote_host,provider_chats,provider_thread_ids
+    global thread_id,preferences,selected_models,outbox,remote_host,provider_chats,provider_thread_ids,provider
     try:
         remote_host=read_text_state(STATE/'remote-host')
         thread_id=read_text_state(STATE/('thread-id-remote-'+remote_host if remote_host else 'thread-id'))
@@ -335,6 +335,10 @@ def load_state():
         atomic(STATE/'decky-outbox.json',outbox)
     except (OSError,ValueError):outbox=[]
     ensure_custom()
+    try:
+        chosen=read_text_state(STATE/'provider').strip()
+        if chosen in ('codex','claude','deepseek','tokenharbor') or (chosen and custom_entry(chosen)):provider=chosen
+    except OSError:pass
     try:
         saved=json.loads((STATE/'provider-chats.json').read_text())
         for key in provider_chats:provider_chats[key]=saved.get('chats',{}).get(key,{})
@@ -480,23 +484,21 @@ def extract_messages(thread,limit=40):
     for turn in reversed(thread.get("turns", [])):
         for item in reversed(turn.get("items", [])):
             kind = item.get("type")
-            if kind in ("commandExecution", "fileChange"):
-                row = {"id": item.get("id", ""), "role": "tool", "text": tool_text(item), "textEn": tool_text(item, "en"), "attachments": []}
+            # Commands and file edits are the agent's work log, not conversation.
+            if kind == "userMessage":
+                text = "\n".join(part.get("text", "") for part in item.get("content", [])
+                                 if part.get("type") == "text")
+                text = text.split("<environment_context>", 1)[0].strip()
+            elif kind == "agentMessage":
+                text = item.get("text", "").strip()
             else:
-                if kind == "userMessage":
-                    text = "\n".join(part.get("text", "") for part in item.get("content", [])
-                                     if part.get("type") == "text")
-                    text = text.split("<environment_context>", 1)[0].strip()
-                elif kind == "agentMessage":
-                    text = item.get("text", "").strip()
-                else:
-                    continue
-                media = attachments(item)
-                text = display_text(text)
-                if not text and not media:
-                    continue
-                role = "user" if kind == "userMessage" else "assistant"
-                row = {"id": item.get("id", ""), "role": role, "text": text, "attachments": media}
+                continue
+            media = attachments(item)
+            text = display_text(text)
+            if not text and not media:
+                continue
+            role = "user" if kind == "userMessage" else "assistant"
+            row = {"id": item.get("id", ""), "role": role, "text": text, "attachments": media}
             items.append(row)
             if limit is not None and len(items) == limit:
                 return items[::-1]
@@ -679,7 +681,7 @@ def _get_snapshot():
         messages=[{'id':item.get('id',''),'role':item.get('role','assistant'),'text':display_text(item.get('text','')),'attachments':attachments(item)} for item in chat.get('messages',[])]
         selected_model=chat.get('model') or (provider_models[0]['id'] if provider_models else '')
         account=read_account()
-        return {'ready':True,'status':provider_status,'provider':provider,'account':account.get('account'),'loginPending':bool(account_login_id),'remoteHost':remote_host,'sshHosts':ssh_hosts(),'threads':[{'id':x['id'],'name':x.get('name') or 'New chat','updatedAt':x.get('updatedAt') or x.get('createdAt') or 0} for x in sorted(chats.values(),key=lambda x:x.get('updatedAt',0),reverse=True)],'threadId':selected_id,'messages':messages,'active':provider_active,'models':provider_models,'model':selected_model,'effort':'','tier':'default','videos':cache_media if not remote_host else [],'screenshots':cache_screens if not remote_host else [],'outbox':[],'queueTotal':0,'speechVersion':2,'speechReady':multilingual_ready(APP_DIR),'voiceId':voice_id,'voiceState':voice_state,'voiceText':voice_text,'voiceError':voice_error,'voiceCommand':voice_command}
+        return {'ready':True,'status':provider_status,'provider':provider,'account':account.get('account'),'loginPending':bool(account_login_id),'remoteHost':remote_host,'sshHosts':ssh_hosts(),'threads':[{'id':x['id'],'name':x.get('name') or 'New chat','updatedAt':x.get('updatedAt') or x.get('createdAt') or 0} for x in sorted(chats.values(),key=lambda x:x.get('updatedAt',0),reverse=True)],'threadId':selected_id,'messages':messages,'active':provider_active,'models':provider_models,'model':selected_model,'effort':'','tier':'default','videos':cache_media if not remote_host else [],'screenshots':cache_screens,'outbox':[],'queueTotal':0,'speechVersion':2,'speechReady':multilingual_ready(APP_DIR),'voiceId':voice_id,'voiceState':voice_state,'voiceText':voice_text,'voiceError':voice_error,'voiceCommand':voice_command}
     if not remote_host and now-cache_media_time>12:
         cache_screens=list_screenshots();cache_media=list_videos();cache_media_time=now
     if now-model_cache_time>60:
@@ -729,7 +731,7 @@ def _get_snapshot():
     models_list=model_catalog;saved_model=selected_models.get(thread_id) or (selected_models.get('') if not thread_id else None) or current_model
     if not saved_model and models_list:saved_model=models_list[0]['id']
     pref=preferences.get(thread_id or '',{}).get(saved_model,{})
-    return {'ready':True,'status':status,'provider':'codex','account':account.get('account'),'loginPending':bool(account_login_id),'remoteHost':remote_host,'sshHosts':ssh_hosts(),'threads':[thread_summary(t) for t in cache],'runningCount':sum(1 for t in cache if thread_running(t,t.get('id')==thread_id,active)),'historyWarning':history_warning,'hasOlderMessages':history_total>len(messages),'threadId':thread_id,'messages':messages,'active':active,'models':models_list,'model':saved_model,'effort':pref.get('effort'),'tier':pref.get('tier','default'),'videos':cache_media if not remote_host else [],'screenshots':cache_screens if not remote_host else [],'outbox':outbox[-200:],'queueTotal':len(outbox),'speechVersion':2,'speechReady':multilingual_ready(APP_DIR),'voiceId':voice_id,'voiceState':voice_state,'voiceText':voice_text,'voiceError':voice_error,'voiceCommand':voice_command}
+    return {'ready':True,'status':status,'provider':'codex','account':account.get('account'),'loginPending':bool(account_login_id),'remoteHost':remote_host,'sshHosts':ssh_hosts(),'threads':[thread_summary(t) for t in cache],'runningCount':sum(1 for t in cache if thread_running(t,t.get('id')==thread_id,active)),'historyWarning':history_warning,'hasOlderMessages':history_total>len(messages),'threadId':thread_id,'messages':messages,'active':active,'models':models_list,'model':saved_model,'effort':pref.get('effort'),'tier':pref.get('tier','default'),'videos':cache_media if not remote_host else [],'screenshots':cache_screens,'outbox':outbox[-200:],'queueTotal':len(outbox),'speechVersion':2,'speechReady':multilingual_ready(APP_DIR),'voiceId':voice_id,'voiceState':voice_state,'voiceText':voice_text,'voiceError':voice_error,'voiceCommand':voice_command}
 snapshot_cache={}
 def all_tasks():
     """Running and recent chats from every device visited in this session."""
@@ -1226,7 +1228,10 @@ def _call(method,params):
         target=str(params.get('provider','codex'))
         if target not in ('codex','claude','deepseek','tokenharbor') and not custom_entry(target):raise ValueError('Неизвестный источник моделей.')
         if provider_active:raise RuntimeError('Дождитесь ответа текущей модели перед переключением.')
-        provider=target;provider_status='Готов';return get_snapshot()
+        provider=target;provider_status='Готов'
+        try:atomic_text(STATE/'provider',target)
+        except OSError:pass
+        return get_snapshot()
     if method=='provider_key':
         if provider=='deepseek':providers.save_openrouter_key(str(params.get('key','')))
         elif provider=='tokenharbor':providers.save_tokenharbor_key(str(params.get('key','')))

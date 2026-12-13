@@ -57,6 +57,10 @@ const shots=[
  ['18-default-settings',{storage:done,fullscreen:true,viewport:wide,snapshot:{autoApprove:true,autoApproveFull:true,autoApproveDefault:true},steps:[click('Настройки'),async page=>page.evaluate(()=>document.querySelector('.dai-auto-settings .dai-repair-error')?.scrollIntoView({block:'center'}))]}],
  ['19-default-toast',{storage:done,snapshot:{autoApprove:true,autoApproveFull:true,autoApproveDefault:true}}],
 ];
+const work2=[{role:'user',id:'u1',text:'Отметь победу над боссом в четвёртом слоте'},
+ ...[1,2,3,4,5,6].map(n=>({role:'tool',id:'t'+n,text:'$ ls ~/.local/share/Steam/steamapps/common\n[код 0]\n/home/deck/.local/share/Steam/steamapps/common/Game '+n})),
+ {role:'assistant',id:'a1',text:'Исправил **четвёртый слот Silksong**. Награда **«Жемчужина глубин»** уже в инвентаре.\n\nСделал резервную копию. Загрузите четвёртый слот.'}];
+shots.push(['20-chat-commands',{storage:done,messages:work2}]);
 const browser=await puppeteer.launch({executablePath:process.env.CHROME||'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true,userDataDir:join(work,'profile'),args:['--allow-file-access-from-files']});
 let failed=0;
 try{

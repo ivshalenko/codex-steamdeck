@@ -304,7 +304,6 @@ function Panel({fullscreen=false,initialTab="chat"}:{fullscreen?:boolean;initial
  const [share,setShare]=useState<Share|null>(null);
  const [shareKey,setShareKey]=useState("");
  const [checks,setChecks]=useState<Check[]|null>(null);
- const [openTool,setOpenTool]=useState("");
  useEffect(()=>{panelMounted++;return()=>{panelMounted--;};},[]);
  const lastVoice=useRef(session.voiceText);const lastVoiceError=useRef(session.voiceError);
  const inFlight=useRef(false);const mounted=useRef(true);
@@ -372,6 +371,10 @@ function Panel({fullscreen=false,initialTab="chat"}:{fullscreen?:boolean;initial
  const tier=data?.tier||"default";
  const recording=voiceStarting||data?.voiceState==="recording";
  const voiceProcessing=data?.voiceState==="stopping"||data?.voiceState==="processing";
+ const [typingDraft,setTypingDraft]=useState(false);
+ const draftFieldRef=useRef<HTMLDivElement>(null);
+ const longDraft=!recording&&!voiceProcessing&&!typingDraft&&draft.trim().length>30;
+ useEffect(()=>{if(typingDraft)draftFieldRef.current?.querySelector("input")?.focus();},[typingDraft]);
  const clearDraft=()=>{
   session.discardedVoice=data?.voiceId||"";
   localStorage.setItem("deck-ai-discarded-voice",session.discardedVoice);
@@ -544,13 +547,16 @@ function Panel({fullscreen=false,initialTab="chat"}:{fullscreen?:boolean;initial
   catch{
    const focused=doc.activeElement as HTMLElement|null;
    const field=doc.createElement("textarea");field.value=text;field.style.cssText="position:fixed;left:0;top:0;opacity:0";doc.body.appendChild(field);field.select();
-   try{if(!doc.execCommand("copy"))throw new Error(t("Не удалось скопировать. Выделите текст сообщения для копирования."));}
+   try{if(!doc.execCommand("copy")){toaster.toast({title:"Deck AI",body:t("Не удалось скопировать. Выделите текст сообщения для копирования.")});throw new Error(t("Не удалось скопировать. Выделите текст сообщения для копирования."));}}
    finally{field.remove();focused?.focus();}
   }
-  setCopied(text);
+  setCopied(text);setNotice(t("Скопировано"));
  });
  const jumpToLatest=()=>{followTail.current=true;setShowLatest(false);const el=chatRef.current;if(el)el.scrollTop=el.scrollHeight;};
- const settings=(id:string,depth:string,speed:string)=>void run(async()=>{await saveSettings(id,depth,speed);accept(await snapshot());});
+ const settings=(id:string,depth:string,speed:string)=>void run(async()=>{
+  const typed=drafts.read(draftId.current);await saveSettings(id,depth,speed);accept(await snapshot());
+  if(typed&&!drafts.read(draftId.current)){drafts.write(draftId.current,typed);setDraft(typed);}
+ });
  const attachMedia=(incoming:Media[])=>{
   const previous=session.attachments.get(draftId.current)||[];
   const result=appendAttachments(previous,incoming);
@@ -586,7 +592,7 @@ function Panel({fullscreen=false,initialTab="chat"}:{fullscreen?:boolean;initial
  const handlePad=(event:{detail:{button:number;is_repeat?:boolean};stopPropagation:()=>void})=>{
   const {button,is_repeat}=event.detail;
   if(is_repeat||setupOpen)return;
-  if(tab==="chat"&&isTalk(button,hand)){if(data&&!busy)hold.press();return;}
+  if(tab==="chat"&&isTalk(button,hand)){if(data&&!busy&&(composing||recording))hold.press();return;}
   if(isSend(button,hand)){if(canSend){event.stopPropagation();submit();}return;}
   // In the narrow panel only chat and history: other tabs would jump to full screen.
   const next=bumpers&&!busy?bumperTab<Tab>(button,fullscreen?tabOrder:["chat","history"],tab):null;
@@ -596,7 +602,7 @@ function Panel({fullscreen=false,initialTab="chat"}:{fullscreen?:boolean;initial
    {([["chat",t("Чат"),<Icon name="chat"/>],["history",t("История"),<Icon name="history"/>],["repair",t("Ремонт"),<Icon name="game"/>],["settings",t("Настройки"),<Icon name="settings"/>]] as const).map(([id,label,icon])=><div key={id} role="tab" aria-selected={tab===id} className={"dai-tab "+(tab===id?"selected":"")}><Action disabled={busy} label={label} onClick={()=>{if((id==="settings"||id==="repair")&&!fullscreen)openFullscreen(id);else showTab(id);}}>{icon}<span>{label}</span></Action></div>)}
    {!fullscreen&&<div className="dai-tab dai-tab-expand"><Action disabled={busy} onClick={()=>openFullscreen(tab)} label={t("На весь экран")}><Icon name="expand"/></Action></div>}
   </Focusable>;
- return <Focusable style={{"--dai-text-scale":appearance.tv==="on"?Math.max(1,textScale)*1.3:textScale} as CSSProperties} data-text-scale={textScale} data-language={uiLanguage} data-theme={appearance.theme} data-density={appearance.density} data-bubbles={appearance.bubbles} data-layout={layout} data-tv={appearance.tv} data-contrast={appearance.contrast} data-brand="midnight" data-hand={hand} className={"dai-root"+(fullscreen?" dai-fullscreen":"")} onSecondaryButton={()=>{if(tab==="chat"&&!setupOpen&&!busy)hold.press();}} onSecondaryActionDescription={tab==="chat"&&!setupOpen?(recording?t("Стоп"):t("Голос")):undefined} onButtonUp={event=>{if(isTalk(event.detail.button,hand))hold.release();}} onOptionsButton={()=>{if(canSend)submit();}} onOptionsActionDescription={canSend?t("Отправить"):undefined} actionDescriptionMap={bumpers&&!setupOpen?{[GamepadButton.BUMPER_LEFT]:t("Вкладка ←"),[GamepadButton.BUMPER_RIGHT]:t("Вкладка →")}:undefined} onButtonDown={handlePad} onCancel={event=>{
+ return <Focusable style={{"--dai-text-scale":appearance.tv==="on"?Math.max(1,textScale)*1.3:textScale} as CSSProperties} data-text-scale={textScale} data-language={uiLanguage} data-theme={appearance.theme} data-density={appearance.density} data-bubbles={appearance.bubbles} data-layout={layout} data-tv={appearance.tv} data-contrast={appearance.contrast} data-brand="midnight" data-hand={hand} className={"dai-root"+(fullscreen?" dai-fullscreen":"")} onSecondaryButton={()=>{if((composing||(recording&&tab==="chat"))&&!busy)hold.press();}} onSecondaryActionDescription={composing?(recording?t("Стоп"):t("Голос")):undefined} onButtonUp={event=>{if(isTalk(event.detail.button,hand))hold.release();}} onOptionsButton={()=>{if(canSend)submit();}} onOptionsActionDescription={canSend?t("Отправить"):undefined} actionDescriptionMap={bumpers&&!setupOpen?{[GamepadButton.BUMPER_LEFT]:t("Вкладка ←"),[GamepadButton.BUMPER_RIGHT]:t("Вкладка →")}:undefined} onButtonDown={handlePad} onCancel={event=>{
   if(setupOpen){event.stopPropagation();if((onboarding||0)>0){setSetupService("");setOnboarding(0);}else closeSetup();}
   else if(toolsScreen&&tab==="chat"){event.stopPropagation();setToolsScreen(toolsScreen==="menu"?"":toolsScreen.startsWith("game:")?"games":"menu");}
   else if(moreOpen){event.stopPropagation();setMoreOpen(false);}
@@ -654,7 +660,7 @@ function Panel({fullscreen=false,initialTab="chat"}:{fullscreen?:boolean;initial
     <Focusable className="dai-more-grid" flow-children="grid">
      <Action disabled={busy||ro||data?.active} onClick={()=>{setMoreOpen(false);startChat();}}><Icon name="plus"/>{t("Новый чат")}</Action>
      <Action disabled={busy} onClick={()=>{setMoreOpen(false);setMediaOpen(true);}}><Icon name="attachment"/>{t("Вложения")}</Action>
-     <Action disabled={recording||voiceProcessing} onClick={askScreen}>{t("Что на экране?")}</Action>
+     <Action disabled={recording||voiceProcessing||data?.provider==="claude"} onClick={askScreen}>{t("Что на экране?")}</Action>
      <Action disabled={busy||disconnect} onClick={()=>{setMoreOpen(false);openFiles();}}><Icon name="folder"/>{t("Файлы")}</Action>
      <Action onClick={()=>{setMoreOpen(false);setQueueOpen(true);}}><Icon name="queue"/>{t("Очередь")}{queued?" · "+queued:""}</Action>
      <Action disabled={busy} onClick={reconnect}><Icon name="refresh"/>{t("Обновить")}</Action>
@@ -671,7 +677,7 @@ function Panel({fullscreen=false,initialTab="chat"}:{fullscreen?:boolean;initial
     <GameScroll className="dai-messages" ref={chatRef} onScroll={()=>{const el=chatRef.current;if(el){followTail.current=el.scrollHeight-el.scrollTop-el.clientHeight<60;setShowLatest(!followTail.current);}}}>
      <div className="dai-message-list">{!data?.messages.length&&<div className="dai-empty"><Handheld/><p>{t("Задайте вопрос текстом или голосом.")}</p></div>}
      {data?.hasOlderMessages&&<Action disabled={busy} onClick={()=>void run(async()=>{followTail.current=false;accept(await olderMessages());requestAnimationFrame(()=>{if(chatRef.current)chatRef.current.scrollTop=0;});})}>{t("Показать предыдущие сообщения")}</Action>}
-     {data?.messages.map((message,i)=>message.role==="tool"?<Focusable key={message.id||i} className="dai-message tool" focusClassName="dai-focused" onActivate={()=>setOpenTool(openTool===(message.id||String(i))?"":(message.id||String(i)))}><pre>{(()=>{const text=uiLanguage!=="ru"?(message.textEn??message.text):message.text;return openTool===(message.id||String(i))?text:text.split("\n").slice(0,3).join("\n")+(text.split("\n").length>3?"\n…":"");})()}</pre></Focusable>:<Focusable key={message.id||i} className={"dai-message "+message.role} focusClassName="dai-focused"><small>{message.role==="user"?t("Вы"):names[data.provider]?.split(" · ")[0]||"AI"}</small>{message.role==="assistant"?<AnswerBody id={data.threadId+":"+(message.id||i)} text={message.text} onRun={agent?runCommand:undefined} runDisabled={busy||disconnect||ro}/>:<div>{message.text}</div>}{!!message.attachments?.length&&<MessageAttachments items={message.attachments}/>}<div className="dai-message-tools"><Action onClick={()=>copyMessage(message.text)}><Icon name="copy"/>{copied===message.text?t("Скопировано"):t("Копировать")}</Action>{message.role==="assistant"&&<Action onClick={()=>speak(message.id||String(i),message.text)}>{speaking===(message.id||String(i))?t("■ Стоп"):t("🔊 Озвучить")}</Action>}</div></Focusable>)}
+     {data?.messages.filter(message=>message.role!=="tool").map((message,i)=><Focusable key={message.id||i} className={"dai-message "+message.role} focusClassName="dai-focused"><small>{message.role==="user"?t("Вы"):names[data.provider]?.split(" · ")[0]||"AI"}</small>{message.role==="assistant"?<AnswerBody id={data.threadId+":"+(message.id||i)} text={message.text} onRun={agent?runCommand:undefined} runDisabled={busy||disconnect||ro}/>:<div>{message.text}</div>}{!!message.attachments?.length&&<MessageAttachments items={message.attachments}/>}<div className="dai-message-tools"><Action onClick={()=>copyMessage(message.text)}><Icon name="copy"/>{copied===message.text?t("Скопировано"):t("Копировать")}</Action>{message.role==="assistant"&&<Action onClick={()=>speak(message.id||String(i),message.text)}>{speaking===(message.id||String(i))?t("■ Стоп"):t("🔊 Озвучить")}</Action>}</div></Focusable>)}
      {(data?chatFailures(data.outbox,data.threadId,data.remoteHost||""):[]).map(x=><div className="dai-failed" key={x.id}><p>{systemText(x.error||t("Не удалось отправить"))}</p><Action disabled={busy} onClick={()=>void run(async()=>{await retry(x.id);accept(await snapshot());})}>{t("Повторить отправку")}</Action></div>)}
     </div></GameScroll>
     {showLatest&&<div className="dai-latest"><Action onClick={jumpToLatest}>{t("↓ К последнему сообщению")}</Action></div>}
@@ -679,8 +685,8 @@ function Panel({fullscreen=false,initialTab="chat"}:{fullscreen?:boolean;initial
     <div className="dai-composer">
      {images.length>0&&<div className="dai-attachments">{images.map((image,i)=><Action key={image.path+":"+i} onClick={()=>setImages(old=>old.filter((_,n)=>n!==i))}>× {image.name}</Action>)}</div>}
      {(recording||voiceProcessing)&&<div className="dai-voice-preview" role="status" aria-live="polite"><span className="dai-record-dot" aria-hidden="true"/><div><strong>{recording?t("● Запись · распознанный текст"):t("Завершаю распознавание…")}</strong><span role="textbox" aria-label={t("Распознанная речь")} aria-readonly="true">{(data?.voiceId!==session.discardedVoice?data?.voiceText:"")||(["ru","en","ru-fast","en-fast"].includes(lang)?t("Здесь появится распознанная речь"):t("Записываю. Текст появится после «Стоп»."))}</span></div></div>}
-     {!recording&&!voiceProcessing&&draft.trim().length>30&&<GameScroll className="dai-draft-preview">{draft}</GameScroll>}
-     <form style={{display:"contents"}} onSubmit={e=>{e.preventDefault();submit();}}><div className="dai-draft-field" key={draftOwner(data)||"new"} data-draft-owner={draftOwner(data)} onInputCapture={e=>{const target=e.target as HTMLInputElement;if(target.tagName==="INPUT")editDraft(target.value,e.currentTarget.dataset.draftOwner||"");}}><TextField disabled={recording||voiceProcessing} value={draft} placeholder={t("Спросить об игре…")} onChange={e=>editDraft(e.target.value,e.target.closest<HTMLElement>(".dai-draft-field")?.dataset.draftOwner??draftId.current)} onKeyDown={e=>{if((e.key==="Enter"||e.keyCode===13)&&!e.shiftKey&&!(e.nativeEvent as KeyboardEvent).isComposing){e.preventDefault();submit();}}}/></div></form>
+     {longDraft&&<Focusable className="dai-draft-preview" focusClassName="dai-focused" onActivate={()=>setTypingDraft(true)} onClick={()=>setTypingDraft(true)}>{draft}<small>{t("✎ Изменить")}</small></Focusable>}
+     <form style={{display:"contents"}} onSubmit={e=>{e.preventDefault();submit();}}><div className="dai-draft-field" ref={draftFieldRef} style={longDraft?{display:"none"}:undefined} onFocusCapture={()=>setTypingDraft(true)} onBlurCapture={()=>setTypingDraft(false)} key={draftOwner(data)||"new"} data-draft-owner={draftOwner(data)} onInputCapture={e=>{const target=e.target as HTMLInputElement;if(target.tagName==="INPUT")editDraft(target.value,e.currentTarget.dataset.draftOwner||"");}}><TextField disabled={recording||voiceProcessing} value={draft} placeholder={t("Спросить об игре…")} onChange={e=>editDraft(e.target.value,e.target.closest<HTMLElement>(".dai-draft-field")?.dataset.draftOwner??draftId.current)} onKeyDown={e=>{if((e.key==="Enter"||e.keyCode===13)&&!e.shiftKey&&!(e.nativeEvent as KeyboardEvent).isComposing){e.preventDefault();submit();}}}/></div></form>
      <Focusable className={"dai-compose-actions dai-compact-actions"+(recording?" recording":"")} flow-children="horizontal">
       {recording?<Action onClick={cancelVoice}>{t("Отменить")}</Action>:<Action label={t("Ещё")} onClick={()=>{setMoreOpen(true);setMediaOpen(false);}}><Icon name="plus"/></Action>}
       <Action recording={recording||voiceProcessing} disabled={!data||voiceProcessing||busy} onClick={()=>void toggleVoice()}><Icon name="microphone"/>{recording?t("Готово"):t("Голос")}</Action>

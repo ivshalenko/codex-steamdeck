@@ -4,6 +4,8 @@
 
 **Read before updating: Deck AI now approves everything by default.** After this update the agent runs commands, changes files, deletes games and saves and formats drives without asking. Deleted data cannot be recovered. To be asked before deleting, untick "Approve everything, including deleting and formatting" in Settings; to be asked about every action, also untick "Approve everything without asking".
 
+- The chat shows only the conversation: commands and file changes no longer appear in it. The desktop app chat scrolls by dragging with a finger.
+- Fixed: toggles labelled "Game", the chosen AI service forgotten after a restart, a hidden recording on X outside the chat, tool results off screen, copy buttons without feedback, Deck screenshots unavailable with a remote computer, a lost draft after choosing a model.
 - Sign-in in the browser for Codex, Claude Code and OpenRouter, a step-by-step first run, a calmer chat view, hold-to-talk, one-hand mode and six more panel languages.
 - Panel "Tools": self-check, plugin restore after a SteamOS update, storage cleanup, save backups, Proton diagnosis, performance profiles with MangoHud measurement, problem report, usage counters, device memory, update rollback and stable/Beta channels.
 - Voice: game names from your library, "send", "clear" and "repeat" commands, optional noise suppression.

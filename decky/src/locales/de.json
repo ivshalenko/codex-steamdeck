@@ -977,5 +977,6 @@
  "Время входа истекло. Нажмите кнопку ещё раз.": "Zeit für die Anmeldung abgelaufen. Drücke die Taste erneut.",
  "«Подтверждать всё» включено по умолчанию: агент без вопросов может удалять игры, файлы и сохранения и форматировать накопители. Вернуть удалённое нельзя.": "„Alles bestätigen“ ist standardmäßig aktiv: Der Agent kann ohne Rückfrage Spiele, Dateien und Spielstände löschen und Laufwerke formatieren. Gelöschtes lässt sich nicht wiederherstellen.",
  "Спрашивать перед удалением": "Vor dem Löschen fragen",
- "Это касается и наблюдаемых компьютеров.": "Das gilt auch für beobachtete Computer."
+ "Это касается и наблюдаемых компьютеров.": "Das gilt auch für beobachtete Computer.",
+ "✎ Изменить": "✎ Bearbeiten"
 }

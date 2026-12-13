@@ -977,5 +977,6 @@
  "Время входа истекло. Нажмите кнопку ещё раз.": "O tempo de login acabou. Aperte o botão de novo.",
  "«Подтверждать всё» включено по умолчанию: агент без вопросов может удалять игры, файлы и сохранения и форматировать накопители. Вернуть удалённое нельзя.": "“Aprovar tudo” está ativado por padrão: o agente pode excluir jogos, arquivos e saves e formatar unidades sem perguntar. O que for excluído não pode ser recuperado.",
  "Спрашивать перед удалением": "Perguntar antes de excluir",
- "Это касается и наблюдаемых компьютеров.": "Isso também vale para os computadores monitorados."
+ "Это касается и наблюдаемых компьютеров.": "Isso também vale para os computadores monitorados.",
+ "✎ Изменить": "✎ Editar"
 }

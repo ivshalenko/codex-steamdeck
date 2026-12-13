@@ -5,7 +5,7 @@ export function Action({children,onClick,disabled=false,primary=false,recording=
  return <DialogButton className={"dai-button"+(primary?" dai-primary":"")+(recording?" dai-recording":"")+(selected?" dai-selected":"")} aria-pressed={selected} aria-label={label} disabled={disabled} onClick={onClick}>{children}</DialogButton>;
 }
 export function GameCheckbox({checked,onChange,label,disabled=false}:{checked:boolean;onChange:()=>void;label?:string;disabled?:boolean}){
- const name=label||t("Игра");
+ const name=label||t("Вкл.");
  return <div className="dai-game-check" role="checkbox" aria-checked={checked} aria-label={name}><DialogButton className="dai-button" disabled={disabled} onClick={onChange}><span className="dai-check-box" aria-hidden="true">{checked?"✓":""}</span>{name}</DialogButton></div>;
 }
 // Explanations stay one press away.

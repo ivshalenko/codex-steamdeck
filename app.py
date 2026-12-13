@@ -33,7 +33,7 @@ import signin
 import updates
 from chat_media import attachments,display_text
 from message_blocks import split_message
-from ui_extras import UILabel, translator, AppKeyboard, CompactPicker, SignInWindow, first_run_needed, mark_first_run
+from ui_extras import UILabel, translator, AppKeyboard, CompactPicker, SignInWindow, first_run_needed, mark_first_run, finger_scroll
 
 ROOT = Path(__file__).resolve().parent
 STATE_DIR = resolve_state_dir()
@@ -268,7 +268,7 @@ class Panel(Gtk.Application):
         sidebar=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=6)
         sidebar.set_size_request(224,-1)
         sidebar.get_style_context().add_class('sidebar')
-        sidebar_scroll=Gtk.ScrolledWindow()
+        sidebar_scroll=finger_scroll(Gtk.ScrolledWindow())
         sidebar_scroll.set_policy(Gtk.PolicyType.NEVER,Gtk.PolicyType.AUTOMATIC)
         sidebar_scroll.set_size_request(240,-1)
         sidebar_scroll.add(sidebar)
@@ -292,7 +292,7 @@ class Panel(Gtk.Application):
         saved_label=UILabel(label='Чаты',xalign=0)
         saved_label.get_style_context().add_class('sidebar-caption')
         sidebar.pack_start(saved_label,False,False,0)
-        list_scroll=Gtk.ScrolledWindow()
+        list_scroll=finger_scroll(Gtk.ScrolledWindow())
         self.thread_scroll=list_scroll
         list_scroll.set_policy(Gtk.PolicyType.NEVER,Gtk.PolicyType.AUTOMATIC)
         list_scroll.set_overlay_scrolling(False)
@@ -363,7 +363,7 @@ class Panel(Gtk.Application):
         self.chat_scroll = Gtk.ScrolledWindow()
         self.chat_scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
         self.chat_scroll.set_overlay_scrolling(False)
-        self.chat_scroll.set_kinetic_scrolling(True)  # finger drag scrolls the messages
+        finger_scroll(self.chat_scroll,on_drag=self.manual_scroll)
         self.chat = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=15)
         self.chat.set_margin_top(12); self.chat.set_margin_bottom(12)
         self.chat.set_margin_start(10); self.chat.set_margin_end(14)
@@ -378,7 +378,7 @@ class Panel(Gtk.Application):
         scrollbar.connect('button-press-event',self.manual_scroll)
         self.outbox_expander=Gtk.Expander(label=translator.text('Очередь')+' · 0')
         self.outbox_list=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=5)
-        queue_scroll=Gtk.ScrolledWindow()
+        queue_scroll=finger_scroll(Gtk.ScrolledWindow())
         queue_scroll.set_policy(Gtk.PolicyType.NEVER,Gtk.PolicyType.AUTOMATIC)
         queue_scroll.set_min_content_height(70);queue_scroll.set_max_content_height(190)
         queue_scroll.set_propagate_natural_height(True)
@@ -488,6 +488,7 @@ class Panel(Gtk.Application):
         self.change_language(translator.language)
         first_run=first_run_needed(STATE_DIR)
         self.reconnect()
+        GLib.idle_add(self.restore_provider)
         if first_run:GLib.idle_add(self.show_first_run)
         if self.approve_defaults_applied:GLib.idle_add(self.show_approval_notice)
 
@@ -850,6 +851,9 @@ class Panel(Gtk.Application):
         if self.provider in self.external_thread_ids:self.external_thread_ids[self.provider]=self.thread_id or ''
         else:self.codex_thread_id=self.thread_id
         self.provider=target
+        try:
+            STATE_DIR.mkdir(parents=True,exist_ok=True,mode=0o700);(STATE_DIR/'provider').write_text(target)
+        except OSError:pass
         local_codex=target=='codex'
         self.update_device_strip()
         self.show_signin_button(local_codex and self.account_missing())
@@ -945,6 +949,14 @@ class Panel(Gtk.Application):
         try:mark_first_run(STATE_DIR)
         except OSError:pass
         self.show_signin(first_run=True)
+        return False
+
+    def restore_provider(self):
+        # Reopen on the service used last; wait until the start-up connection settles.
+        try:chosen=(STATE_DIR/'provider').read_text().strip()
+        except OSError:return False
+        if self.connecting:GLib.timeout_add(500,self.restore_provider);return False
+        if any(ident==chosen for ident,_ in self.provider_titles):self.provider_picker.set_active_id(chosen)
         return False
 
     def show_approval_notice(self):
@@ -1721,6 +1733,7 @@ class Panel(Gtk.Application):
         scroll.set_min_content_height(0)
         content=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=10)
         scroll.add(content);outer.pack_start(scroll,True,True,0)
+        finger_scroll(scroll)
         dialog.request_scroll=scroll
         down=Gtk.Button(label='Вниз ↓')
         down.set_halign(Gtk.Align.END)
@@ -2145,6 +2158,7 @@ class Panel(Gtk.Application):
         self.message(error or ('Проверьте текст и нажмите «Отправить»' if result else 'Речь не распознана. Попробуйте ещё раз.'))
 
     def send(self, *_):
+        if (STATE_DIR/'read-only').exists():self.message(translator.text('Режим только чтения: отправка, подтверждения и правки отключены.'));return
         if updates.updating(STATE_DIR):self.message(translator.text('Deck AI обновляется. Черновик сохранён.'));return
         if self.sending:
             self.message('Сообщение уже отправляется…'); return

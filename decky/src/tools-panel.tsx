@@ -55,7 +55,7 @@ function useTask(){
   catch(e){if(alive.current&&!(e instanceof Cancelled))setError(e instanceof Error?e.message:String(e));}
   finally{lock.current=false;if(alive.current)setBusy(false);}
  })();
- const status=<>{busy&&<p className="dai-muted" role="status">{t('Выполняется…')}</p>}{error&&<p className="dai-repair-error" role="alert">{systemText(error)}</p>}{done&&<p className="dai-check ok" role="status">{systemText(done)}</p>}</>;
+ const status=<div className="dai-task-status">{busy&&<p className="dai-muted" role="status">{t('Выполняется…')}</p>}{error&&<p className="dai-repair-error" role="alert">{systemText(error)}</p>}{done&&<p className="dai-check ok" role="status">{systemText(done)}</p>}</div>;
  return {busy,error,go,tool,setDone,status};
 }
 function confirm(title:string,body:ReactNode,ok:string,onOK:()=>void){

@@ -394,3 +394,6 @@ div:has(> .dai-root:not(.dai-fullscreen)){display:flex!important;flex-direction:
 .dai-root[data-hand=left] .dai-compact-actions{flex-direction:row-reverse}
 .dai-root[data-hand=left] .dai-setup-bottom{justify-content:flex-start}
 .dai-fullscreen .dai-signin{grid-area:signin}.dai-fullscreen .dai-auto-section{grid-area:approve}.dai-fullscreen .dai-controls{grid-area:controls}
+.dai-root .dai-draft-preview small{display:block;margin-top:3px;font-size:10px;color:var(--dai-muted)}.dai-draft-preview.dai-focused{outline:2px solid #fff;outline-offset:-2px}
+.dai-answer code{font-family:monospace;font-size:.92em}
+.dai-task-status{position:sticky;top:0;z-index:2;display:flex;flex-direction:column;gap:4px;flex-shrink:0}.dai-task-status:empty{display:none}.dai-task-status>*{background:var(--t-card,#1b2838);padding:5px 7px;border-radius:4px}
